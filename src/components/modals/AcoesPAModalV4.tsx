@@ -310,29 +310,6 @@ export function AcoesPAModalV4({
     }
   };
 
-  // V9.z — IPM, 2ª prorrogação em diante: não tem documento do Comandante —
-  // depende do MPM se manifestar. Marca a pendência e zera o prazo corrente
-  // (fica sem prazo até a manifestação chegar, igual ao AGUARDANDO_MPM
-  // pós-Solução, mas sem sair de COM_ENCARREGADO).
-  const solicitarProrrogacaoViaMPM = async () => {
-    if (!window.confirm(
-      "A partir da 2ª prorrogação, o IPM depende de manifestação do MPM — não há documento do "
-      + "Comandante nesse pedido. O processo fica sem prazo corrente até o MPM se manifestar. Confirmar?",
-    )) {
-      return;
-    }
-    await avancarFluxo(
-      "COM_ENCARREGADO",
-      {
-        prorrogacaoPendenteMPM: true,
-        prazoFatal: null,
-        finalPrazo: null,
-        prazoFatalOverride: null,
-      },
-      "Prorrogação solicitada ao MPM — aguardando manifestação (sem prazo corrente).",
-    );
-  };
-
   // V9.z — Quando o MPM se manifesta: o assessor só registra a data de
   // início (nenhum documento) — a data final e o registro na lista de
   // prorrogações são automáticos, iguais à 1ª prorrogação.
@@ -630,6 +607,11 @@ export function AcoesPAModalV4({
                 </div>
               </div>
             ) : prorrogacaoPendenteMPM ? (
+              // V9.z — Rede de segurança: só é alcançável se o doc já tiver essa
+              // flag (de antes dessa correção). Não há mais nenhum botão que a
+              // crie — IPM só extende prazo Com o Encarregado 1x; da 2ª em
+              // diante é sempre via Diligência Complementar do MPM, depois da
+              // Solução (ver AGUARDANDO_MPM).
               isResolvendoProrrogacaoMPM ? (
                 <div className="space-y-3 rounded-lg border border-sky-300 bg-sky-50 p-4 mt-4">
                   <h5 className="text-sm font-semibold text-sky-900">Manifestação do MPM</h5>
@@ -691,26 +673,32 @@ export function AcoesPAModalV4({
               )
             ) : (
               <div className="space-y-2">
-                <button
-                  type="button"
-                  className={SECONDARY_BTN}
-                  disabled={salvando}
-                  onClick={() => {
-                    // V9.z — IPM: a 1ª prorrogação é decisão interna (documento do
-                    // Comandante). Da 2ª em diante, depende do MPM — sem formulário
-                    // nenhum aqui, só confirma e fica aguardando a manifestação.
-                    if (tipoPA === "IPM" && prorrogacoesCount >= 1) {
-                      void solicitarProrrogacaoViaMPM();
-                      return;
-                    }
-                    setDocProrrogacao("");
-                    setDataDocProrrogacao(dataCivilAtual());
-                    setDataInicioProrrogacao("");
-                    setIsSolicitandoProrrogacao(true);
-                  }}
-                >
-                  Solicitar Prorrogação de Prazo
-                </button>
+                {/* V9.z — IPM só tem direito a 1 prorrogação regulamentar (a do
+                    Cmt, 20 dias). Da 2ª em diante, a única extensão possível é
+                    a Diligência Complementar pedida pelo MPM, depois da Solução
+                    assinada (ver AGUARDANDO_MPM) — não existe mais um atalho de
+                    "2ª prorrogação" aqui, nem via MPM, enquanto ainda está Com
+                    o Encarregado. */}
+                {tipoPA === "IPM" && prorrogacoesCount >= 1 ? (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    IPM já teve sua única prorrogação regulamentar (Cmt). Uma nova extensão de prazo só é
+                    possível via Diligência Complementar pedida pelo MPM, depois da Solução assinada.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className={SECONDARY_BTN}
+                    disabled={salvando}
+                    onClick={() => {
+                      setDocProrrogacao("");
+                      setDataDocProrrogacao(dataCivilAtual());
+                      setDataInicioProrrogacao("");
+                      setIsSolicitandoProrrogacao(true);
+                    }}
+                  >
+                    Solicitar Prorrogação de Prazo
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={salvando}

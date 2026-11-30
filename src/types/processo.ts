@@ -227,6 +227,10 @@ export interface Processo {
   // MPM (sem documento do Comandante). O processo continua COM_ENCARREGADO,
   // só fica sem prazo corrente até essa flag ser resolvida.
   prorrogacaoPendenteMPM?: boolean;
+  // V9.z — Número formal do IPM (ex.: atribuído pela OM), separado do
+  // `numero` interno de controle do processo. Pode ficar vazio ao cadastrar
+  // e ser preenchido/editado depois, a qualquer momento, direto no card.
+  numeroIPM?: string;
   // V5.0 — Máquina de estados exclusiva dos Conselhos.
   situacaoFluxoConselho?: SituacaoFluxoConselho;
   numeroMemoriaAth?: string;

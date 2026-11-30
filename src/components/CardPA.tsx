@@ -199,6 +199,9 @@ const CardPAComponent = ({
   const [exposicaoMotivos, setExposicaoMotivos] = useState("");
   const [novoPrazoInterno, setNovoPrazoInterno] = useState("");
   const [devolvendoEncarregado, setDevolvendoEncarregado] = useState(false);
+  const [modalNumeroIPM, setModalNumeroIPM] = useState(false);
+  const [numeroIPMInput, setNumeroIPMInput] = useState("");
+  const [salvandoNumeroIPM, setSalvandoNumeroIPM] = useState(false);
 
   const nomeAutorBase = user?.nomeGuerra || user?.nome || user?.email?.split("@")[0] || "Sistema";
   const autorMilitar = user?.posto ? `${user.posto} ${nomeAutorBase}`.trim() : nomeAutorBase;
@@ -411,6 +414,43 @@ const CardPAComponent = ({
     }
   };
 
+  const abrirEdicaoNumeroIPM = () => {
+    setNumeroIPMInput(p.numeroIPM || "");
+    setModalNumeroIPM(true);
+  };
+
+  // V9.z — Número do IPM pode ser preenchido/editado a qualquer momento
+  // direto no card, sem passar pelo fluxo de ações — não é obrigatório no
+  // cadastro porque muitas vezes só é atribuído depois.
+  const salvarNumeroIPM = async () => {
+    try {
+      setSalvandoNumeroIPM(true);
+      const numero = numeroIPMInput.trim();
+      const processoRef = doc(db, "processos", p.id);
+      await updateDoc(processoRef, {
+        numeroIPM: numero,
+        atualizadoEm: Timestamp.now(),
+        atualizadoPorNome: autorMilitar,
+      });
+      await addDoc(collection(db, `processos/${p.id}/historico`), {
+        autor: autorMilitar,
+        autorId,
+        texto: numero
+          ? `Número do IPM registrado: ${numero}.`
+          : "Número do IPM removido.",
+        timestamp: new Date().toISOString(),
+      });
+      toast.success("Número do IPM atualizado.");
+      setModalNumeroIPM(false);
+    } catch (error) {
+      console.error("Erro ao salvar número do IPM:", error);
+      registrarErro("CardPA.salvarNumeroIPM", error, { processoId: p.id });
+      toast.error("Não foi possível salvar o número do IPM.");
+    } finally {
+      setSalvandoNumeroIPM(false);
+    }
+  };
+
   return (
     <>
       <Card
@@ -433,6 +473,20 @@ const CardPAComponent = ({
               <span className="text-xs font-mono font-bold text-slate-500">{p.numero}</span>
               {p.tipoPA && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300">{p.tipoPA}</span>
+              )}
+              {p.tipoPA === "IPM" && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); abrirEdicaoNumeroIPM(); }}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded border transition-colors ${
+                    p.numeroIPM
+                      ? "bg-sky-50 text-sky-800 border-sky-300 hover:bg-sky-100"
+                      : "bg-slate-50 text-slate-500 border-dashed border-slate-300 hover:bg-slate-100"
+                  }`}
+                  title="Clique para preencher ou editar o número do IPM"
+                >
+                  {p.numeroIPM ? `IPM nº ${p.numeroIPM}` : "+ Nº do IPM"}
+                </button>
               )}
               {p.status === "concluido" ? (
                 <Badge variant="outline" className="text-[10px] h-5 border-green-400 text-green-800 bg-green-50">
@@ -677,6 +731,35 @@ const CardPAComponent = ({
 
       {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
+
+      {modalNumeroIPM && (
+        <Dialog open={modalNumeroIPM} onOpenChange={setModalNumeroIPM}>
+          <DialogContent onClick={(e) => e.stopPropagation()}>
+            <DialogHeader>
+              <DialogTitle>Número do IPM — Processo {p.numero}</DialogTitle>
+              <DialogDescription>
+                Pode ser preenchido ou alterado a qualquer momento, antes ou depois do IPM concluído.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <Label htmlFor={`numero-ipm-${p.id}`}>Número do IPM</Label>
+              <Input
+                id={`numero-ipm-${p.id}`}
+                value={numeroIPMInput}
+                onChange={(e) => setNumeroIPMInput(e.target.value)}
+                placeholder="Ex: 001/2026"
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setModalNumeroIPM(false)} disabled={salvandoNumeroIPM}>Cancelar</Button>
+              <Button type="button" onClick={salvarNumeroIPM} disabled={salvandoNumeroIPM}>
+                {salvandoNumeroIPM ? "Salvando..." : "Salvar"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {modalReativar && (
         <Dialog open={modalReativar} onOpenChange={setModalReativar}>

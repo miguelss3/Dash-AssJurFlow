@@ -432,6 +432,12 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 situacaoFluxoPA: procData.situacaoFluxoPA,
                 situacaoFluxoConselho: procData.situacaoFluxoConselho,
                 situacaoFluxoIP: procData.situacaoFluxoIP,
+                tipoSolucaoPA: procData.tipoSolucaoPA,
+                manifestacaoMPM: procData.manifestacaoMPM,
+                numeroProcessoPenalMPM: procData.numeroProcessoPenalMPM,
+                observacaoManifestacaoMPM: procData.observacaoManifestacaoMPM,
+                prorrogacaoPendenteMPM: procData.prorrogacaoPendenteMPM === true,
+                numeroIPM: procData.numeroIPM,
                 atualizadoEm: toIsoString(procData.atualizadoEm),
                 pedidoSubsidios: procData.pedidoSubsidios
                   ? {
