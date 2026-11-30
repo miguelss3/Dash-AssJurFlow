@@ -105,12 +105,11 @@ export function AcoesPAModalV4({
   // V9.z — Ver AcoesPAModalV4 "FAZENDO_SOLUCAO"/"ASSINANDO_SOLUCAO" abaixo.
   const [tipoSolucaoPA, setTipoSolucaoPA] = useState<"definitiva" | "diligencia_complementar">("definitiva");
 
-  // V9.2 — Recebimento manual de autos (fase COM_ENCARREGADO).
-  // Sugestão de 10 dias é aplicada apenas no momento de abrir o formulário;
-  // depois disso o assessor edita livremente ambas as datas, sem recálculo silencioso.
+  // V9.2 — Recebimento manual de autos (fase COM_ENCARREGADO). Só a data de
+  // recebimento é confirmada pelo assessor; o prazo para a Solução é sempre
+  // calculado automaticamente a partir dela (dias do sistema, Ajustes do Site).
   const [isRecebendoAutos, setIsRecebendoAutos] = useState<boolean>(false);
   const [dataRecebimento, setDataRecebimento] = useState<string>("");
-  const [dataFatal, setDataFatal] = useState<string>("");
 
   // V9.19 — ASSINANDO_SOLUCAO: devolver para correção (com motivo) ou
   // registrar a publicação do aditamento (nº + data), antes de finalizar.
@@ -376,7 +375,7 @@ export function AcoesPAModalV4({
       case "COM_ENCARREGADO":
         return (
           <div className={FORM_CONTAINER}>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">Sindicância em curso</h4>
+            <h4 className="text-sm font-semibold text-slate-800 mb-1">{tipoPA || "Processo"} em curso</h4>
             <p className="text-xs text-slate-600 mb-4">
               Autos com o Encarregado. Receba as conclusões ou solicite prorrogação de prazo (abre o modal de edição do processo).
             </p>
@@ -384,50 +383,44 @@ export function AcoesPAModalV4({
             {isRecebendoAutos ? (
               <div className="space-y-3 rounded-lg border border-indigo-300 bg-indigo-50 p-4 mt-4">
                 <h5 className="text-sm font-semibold text-indigo-900">Confirmar Recebimento dos Autos</h5>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label className="text-indigo-800">Data do Recebimento</Label>
-                    <Input
-                      type="date"
-                      value={dataRecebimento}
-                      onChange={(e) => setDataRecebimento(e.target.value)}
-                      className="border-indigo-200"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-indigo-800">Prazo da Solução (Fatal)</Label>
-                    <Input
-                      type="date"
-                      value={dataFatal}
-                      onChange={(e) => setDataFatal(e.target.value)}
-                      className="border-indigo-200"
-                    />
-                  </div>
+                <div>
+                  <Label className="text-indigo-800">Data do Recebimento</Label>
+                  <Input
+                    type="date"
+                    value={dataRecebimento}
+                    onChange={(e) => setDataRecebimento(e.target.value)}
+                    className="border-indigo-200"
+                  />
+                  <p className="text-[11px] text-indigo-700 mt-1">
+                    Prazo para a Solução calculado automaticamente ({siteSettings?.prazoSolucaoDias ?? 10} dias do sistema).
+                  </p>
                 </div>
                 <div className="flex gap-2 mt-2">
                   <button
                     type="button"
-                    disabled={salvando || !dataRecebimento || !dataFatal}
+                    disabled={salvando || !dataRecebimento}
                     className={PRIMARY_BTN}
                     onClick={() => {
+                      const prazoCalculado = somarDiasISO(dataRecebimento, siteSettings?.prazoSolucaoDias ?? 10);
                       void avancarFluxo(
                         "FAZENDO_SOLUCAO",
                         {
                           dataInicioPrazo: dataRecebimento,
-                          prazoFatal: dataFatal,
-                          finalPrazo: dataFatal,
-                          // Override manual: o assessor definiu explicitamente os prazos no formulário;
-                          // useProcessos respeita prazoFatalOverride em vez de recalcular.
-                          prazoFatalOverride: dataFatal,
+                          prazoFatal: prazoCalculado,
+                          finalPrazo: prazoCalculado,
+                          // Override manual: a data de recebimento foi confirmada
+                          // pelo assessor; useProcessos respeita prazoFatalOverride
+                          // em vez de recalcular.
+                          prazoFatalOverride: prazoCalculado,
                           status: "andamento",
-                          descricao: `Sindicância recebida em ${formatarData(dataRecebimento)}. Prazo para solução ajustado para ${formatarData(dataFatal)}.`,
+                          descricao: `Autos recebidos em ${formatarData(dataRecebimento)}. Prazo para solução: ${formatarData(prazoCalculado)}.`,
                         },
-                        `Autos recebidos em ${formatarData(dataRecebimento)}. Prazo para solução ajustado para ${formatarData(dataFatal)}.`,
+                        `Autos recebidos em ${formatarData(dataRecebimento)}. Prazo para solução: ${formatarData(prazoCalculado)}.`,
                       );
                       setIsRecebendoAutos(false);
                     }}
                   >
-                    Confirmar Prazos
+                    Confirmar Recebimento
                   </button>
                   <button
                     type="button"
@@ -460,11 +453,7 @@ export function AcoesPAModalV4({
                   disabled={salvando}
                   className={PRIMARY_BTN}
                   onClick={() => {
-                    const hoje = new Date().toISOString().slice(0, 10);
-                    setDataRecebimento(hoje);
-                    // V9.29 — Sugestão configurável em Ajustes do Site (padrão
-                    // 10 dias) — o assessor pode alterar livremente antes de confirmar.
-                    setDataFatal(somarDiasISO(hoje, siteSettings?.prazoSolucaoDias ?? 10));
+                    setDataRecebimento(dataCivilAtual());
                     setIsRecebendoAutos(true);
                   }}
                 >
