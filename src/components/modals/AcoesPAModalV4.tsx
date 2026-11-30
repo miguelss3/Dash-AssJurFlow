@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addDoc, collection, doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { calcularPrazoDiligenciaComplementar, dataCivilAtual, formatarData } from "@/lib/prazo";
+import { calcularPrazoDiligenciaComplementar, dataCivilAtual, formatarData, obterRegraPrazoPA } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -77,10 +77,6 @@ interface AcoesPAModalV4Props {
   // configuráveis em Ajustes do Site (antes hardcoded em 10 e 5 dias).
   siteSettings?: SiteSettings;
   onSuccess?: () => void;
-  // V9.5 — Solicitação de prorrogação delega 100% ao modal de edição (CadastroPA).
-  // Quando o assessor clica em "Solicitar Prorrogação de Prazo", este modal é
-  // fechado e o pai abre o CadastroPA com o processo carregado.
-  onSolicitarEdicao?: () => void;
 }
 
 export function AcoesPAModalV4({
@@ -90,7 +86,6 @@ export function AcoesPAModalV4({
   numeroProcesso,
   siteSettings,
   onSuccess,
-  onSolicitarEdicao,
 }: AcoesPAModalV4Props) {
   const { user } = useAuth();
   const nomeAutorBase = user?.nomeGuerra || user?.nome || user?.email?.split("@")[0] || "Sistema";
@@ -110,6 +105,14 @@ export function AcoesPAModalV4({
   // calculado automaticamente a partir dela (dias do sistema, Ajustes do Site).
   const [isRecebendoAutos, setIsRecebendoAutos] = useState<boolean>(false);
   const [dataRecebimento, setDataRecebimento] = useState<string>("");
+
+  // V9.z — Pedido de Prorrogação direto aqui (sem abrir o Cadastro inteiro).
+  // Só pede nº/data do documento e a data inicial — dias e data final vêm
+  // sempre do sistema (obterRegraPrazoPA), nunca digitados.
+  const [isSolicitandoProrrogacao, setIsSolicitandoProrrogacao] = useState<boolean>(false);
+  const [docProrrogacao, setDocProrrogacao] = useState<string>("");
+  const [dataDocProrrogacao, setDataDocProrrogacao] = useState<string>("");
+  const [dataInicioProrrogacao, setDataInicioProrrogacao] = useState<string>("");
 
   // V9.19 — ASSINANDO_SOLUCAO: devolver para correção (com motivo) ou
   // registrar a publicação do aditamento (nº + data), antes de finalizar.
@@ -239,11 +242,58 @@ export function AcoesPAModalV4({
     }
   };
 
-  // V9.5 — Toda a lógica de datas/prazos foi removida deste modal. A prorrogação
-  // de prazo é tratada exclusivamente pelo modal de edição (CadastroPA), que
-  // possui o painel completo de prazos e prorrogações. O único fluxo manual de
-  // datas que permanece aqui é "Receber Autos Concluídos" (encerramento da
-  // sindicância pelo Encarregado).
+  // V9.z — Pedido de Prorrogação: lê o doc atual para não perder as
+  // prorrogações já registradas (acrescenta, nunca substitui a lista), soma
+  // os dias do sistema (por tipoPA) à data inicial informada pelo assessor,
+  // e grava o novo Prazo Final como o efetivo da prorrogação mais recente.
+  const confirmarProrrogacao = async () => {
+    if (!processoId) return;
+    if (!docProrrogacao.trim() || !dataDocProrrogacao || !dataInicioProrrogacao) {
+      toast.error("Preencha o documento, a data do documento e a data inicial.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const snap = await getDoc(doc(db, "processos", processoId));
+      const dadosAtuais = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
+      const prorrogacoesAtuais = Array.isArray(dadosAtuais.prorrogacoes)
+        ? (dadosAtuais.prorrogacoes as Array<Record<string, unknown>>)
+        : [];
+
+      const { diasProrrogacao } = obterRegraPrazoPA(tipoPA, siteSettings);
+      const novoFim = somarDiasISO(dataInicioProrrogacao, diasProrrogacao);
+
+      const novaProrrogacao = {
+        doc: docProrrogacao.trim(),
+        dias: diasProrrogacao,
+        inicio: dataInicioProrrogacao,
+        fim: novoFim,
+        em: dataDocProrrogacao,
+        por: autorMilitar,
+      };
+
+      await avancarFluxo(
+        "COM_ENCARREGADO",
+        {
+          prorrogacoes: [...prorrogacoesAtuais, novaProrrogacao],
+          prazoFatal: novoFim,
+          finalPrazo: novoFim,
+          prazoFatalOverride: novoFim,
+        },
+        `Prorrogação solicitada: ${docProrrogacao.trim()} (${formatarData(dataDocProrrogacao)}). `
+        + `Novo prazo: ${formatarData(novoFim)} (+${diasProrrogacao} dias a partir de ${formatarData(dataInicioProrrogacao)}).`,
+      );
+      setIsSolicitandoProrrogacao(false);
+      setDocProrrogacao("");
+      setDataDocProrrogacao("");
+      setDataInicioProrrogacao("");
+    } catch (error) {
+      console.error("Erro ao solicitar prorrogação:", error);
+      toast.error("Não foi possível registrar a prorrogação.");
+    } finally {
+      setSalvando(false);
+    }
+  };
 
   // V4.0.1 — Classes utilitárias clonadas do AcoesDUModalNovo para garantir
   // identidade visual única entre os fluxos DU e PA.
@@ -377,10 +427,69 @@ export function AcoesPAModalV4({
           <div className={FORM_CONTAINER}>
             <h4 className="text-sm font-semibold text-slate-800 mb-1">{tipoPA || "Processo"} em curso</h4>
             <p className="text-xs text-slate-600 mb-4">
-              Autos com o Encarregado. Receba as conclusões ou solicite prorrogação de prazo (abre o modal de edição do processo).
+              Autos com o Encarregado. Receba as conclusões ou solicite prorrogação de prazo.
             </p>
 
-            {isRecebendoAutos ? (
+            {isSolicitandoProrrogacao ? (
+              <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4 mt-4">
+                <h5 className="text-sm font-semibold text-amber-900">Solicitar Prorrogação de Prazo</h5>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-amber-800">Nº do Documento</Label>
+                    <Input
+                      value={docProrrogacao}
+                      onChange={(e) => setDocProrrogacao(e.target.value)}
+                      placeholder="Ex: BAR nº 50"
+                      className="border-amber-200"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-amber-800">Data do Documento</Label>
+                    <Input
+                      type="date"
+                      value={dataDocProrrogacao}
+                      onChange={(e) => setDataDocProrrogacao(e.target.value)}
+                      className="border-amber-200"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-amber-800">Data Inicial da Prorrogação</Label>
+                  <Input
+                    type="date"
+                    value={dataInicioProrrogacao}
+                    onChange={(e) => setDataInicioProrrogacao(e.target.value)}
+                    className="border-amber-200"
+                  />
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    {(() => {
+                      const dias = obterRegraPrazoPA(tipoPA, siteSettings).diasProrrogacao;
+                      return dataInicioProrrogacao
+                        ? `Data final: ${formatarData(somarDiasISO(dataInicioProrrogacao, dias))} (+${dias} dias, automático)`
+                        : `Data final calculada automaticamente (+${dias} dias a partir da data inicial)`;
+                    })()}
+                  </p>
+                </div>
+                <div className="flex gap-2 mt-2">
+                  <button
+                    type="button"
+                    disabled={salvando || !docProrrogacao.trim() || !dataDocProrrogacao || !dataInicioProrrogacao}
+                    className={PRIMARY_BTN}
+                    onClick={() => void confirmarProrrogacao()}
+                  >
+                    Confirmar Prorrogação
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BTN}
+                    disabled={salvando}
+                    onClick={() => setIsSolicitandoProrrogacao(false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : isRecebendoAutos ? (
               <div className="space-y-3 rounded-lg border border-indigo-300 bg-indigo-50 p-4 mt-4">
                 <h5 className="text-sm font-semibold text-indigo-900">Confirmar Recebimento dos Autos</h5>
                 <div>
@@ -439,11 +548,10 @@ export function AcoesPAModalV4({
                   className={SECONDARY_BTN}
                   disabled={salvando}
                   onClick={() => {
-                    // V9.5 — Delega 100% ao modal de edição (CadastroPA), que possui
-                    // o painel completo de prazos e prorrogações. Fecha este modal e
-                    // sinaliza o pai para abrir a edição do processo.
-                    onOpenChange(false);
-                    onSolicitarEdicao?.();
+                    setDocProrrogacao("");
+                    setDataDocProrrogacao(dataCivilAtual());
+                    setDataInicioProrrogacao("");
+                    setIsSolicitandoProrrogacao(true);
                   }}
                 >
                   Solicitar Prorrogação de Prazo
