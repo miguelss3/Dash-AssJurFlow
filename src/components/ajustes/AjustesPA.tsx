@@ -123,17 +123,21 @@ export default function AjustesPA(props: AjustesPAProps) {
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2 rounded-2xl border border-border bg-muted/20 p-4 md:col-span-2">
                     <p className="text-xs font-bold uppercase tracking-wide text-purple-700">IPM</p>
-                    <div className="grid gap-4 md:grid-cols-3 mt-3">
+                    <div className="grid gap-4 md:grid-cols-4 mt-3">
                       <div>
-                        <Label>Prazo Inicial (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Prazo Inicial (dias)</Label>
                         <Input type="number" min={1} value={form.prazoIPMInicialDias} onChange={(e) => updateField("prazoIPMInicialDias", e.target.valueAsNumber || 0)} />
                       </div>
                       <div>
-                        <Label>Prorrogação (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Prorrogação (dias)</Label>
                         <Input type="number" min={1} value={form.prazoIPMProrrogacaoDias} onChange={(e) => updateField("prazoIPMProrrogacaoDias", e.target.valueAsNumber || 0)} />
                       </div>
                       <div>
-                        <Label>Tolerância (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Diligência Complementar (dias)</Label>
+                        <Input type="number" min={1} value={form.prazoIPMDiligenciaComplementarDias} onChange={(e) => updateField("prazoIPMDiligenciaComplementarDias", e.target.valueAsNumber || 0)} />
+                      </div>
+                      <div>
+                        <Label className="min-h-[2.25rem] flex items-end">Tolerância (dias)</Label>
                         <Input type="number" min={0} value={form.prazoToleranciaIPMDias} onChange={(e) => updateField("prazoToleranciaIPMDias", Math.max(0, e.target.valueAsNumber || 0))} />
                       </div>
                     </div>

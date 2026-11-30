@@ -66,6 +66,7 @@ const BADGE_SITUACAO_PA: Record<string, string> = {
   COM_ENCARREGADO: "Com o Encarregado",
   FAZENDO_SOLUCAO: "Fazendo Solução/Parecer",
   ASSINANDO_SOLUCAO: "Aguardando Assinatura da Solução",
+  AGUARDANDO_MPM: "Aguardando Manifestação do MPM",
   COM_CONSELHO: "Com o Conselho",
   NA_CHEFIA: "Na Chefia",
   MESA_ASSESSOR: "Mesa do Assessor",

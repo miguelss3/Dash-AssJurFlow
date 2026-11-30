@@ -124,6 +124,15 @@ export function AcoesPAModalV4({
   // é a data de publicação do aditamento).
   const [dataInicioDiligencia, setDataInicioDiligencia] = useState<string>("");
 
+  // V9.z — AGUARDANDO_MPM (exclusivo IPM): manifestação do MPM depois da
+  // Solução assinada, sem publicação — Arquivamento, Denúncia (com nº do
+  // processo penal) ou Pedido de Diligência Complementar (volta ao
+  // Encarregado com novo prazo, iniciado pelo assessor).
+  const [isRegistrandoDenuncia, setIsRegistrandoDenuncia] = useState<boolean>(false);
+  const [numeroProcessoPenal, setNumeroProcessoPenal] = useState<string>("");
+  const [isPedindoDiligenciaMPM, setIsPedindoDiligenciaMPM] = useState<boolean>(false);
+  const [dataInicioDiligenciaMPM, setDataInicioDiligenciaMPM] = useState<string>("");
+
   // ---------------- Carga ----------------
   useEffect(() => {
     if (!open || !processoId) return;
@@ -185,6 +194,14 @@ export function AcoesPAModalV4({
     setSalvando(true);
     try {
       const processoRef = doc(db, "processos", processoId);
+      // V9.z — Snapshot do doc ANTES da transição, para o botão "Desfazer"
+      // (CardPA) poder restaurar — esse fluxo nunca gravava isso, então
+      // Desfazer ficava sempre desabilitado para qualquer PA.
+      const snapAntes = await getDoc(processoRef);
+      const dataAntes = (snapAntes.exists() ? snapAntes.data() : {}) as Record<string, unknown>;
+      const previousDoc = { ...dataAntes };
+      delete previousDoc.ultimaAcaoFluxo;
+
       const payload: Record<string, unknown> = {
         situacaoFluxoPA: novaSituacao,
         // V9.18 — "Último Movimento" (descricao) sempre reflete a transição
@@ -195,6 +212,12 @@ export function AcoesPAModalV4({
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
         ...extraData,
+        ultimaAcaoFluxo: {
+          tipo: "PA",
+          criadoEm: new Date().toISOString(),
+          criadoPorNome: autorMilitar,
+          previousDoc,
+        },
       };
       if (novaSituacao === "FINALIZADO") {
         payload.finalizado = true;
@@ -690,23 +713,192 @@ export function AcoesPAModalV4({
                 >
                   Devolver para Correção
                 </button>
+                {tipoPA === "IPM" ? (
+                  <button
+                    type="button"
+                    className={PRIMARY_BTN}
+                    disabled={salvando}
+                    onClick={() =>
+                      // V9.z — IPM não tem publicação: assinada a Solução,
+                      // volta direto à Mesa do Assessor, sem prazo, até o
+                      // MPM se manifestar.
+                      void avancarFluxo(
+                        "AGUARDANDO_MPM",
+                        {
+                          dataInicioPrazo: null,
+                          prazoFatal: null,
+                          finalPrazo: null,
+                          prazoFatalOverride: null,
+                        },
+                        "Solução assinada pela Chefia/Cmt. Aguardando manifestação do MPM.",
+                      )
+                    }
+                  >
+                    Confirmar Assinatura
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={PRIMARY_BTN}
+                    disabled={salvando}
+                    onClick={() => {
+                      setNumeroAditamento("");
+                      setDataAditamento("");
+                      setDataInicioDiligencia("");
+                      setIsRegistrandoPublicacao(true);
+                    }}
+                  >
+                    {tipoSolucaoPA === "diligencia_complementar" ? "Registrar Publicação" : "Registrar Publicação e Finalizar"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+
+      case "AGUARDANDO_MPM": {
+        const dias = siteSettings?.prazoIPMDiligenciaComplementarDias ?? 10;
+
+        return (
+          <div className={FORM_CONTAINER}>
+            <h4 className="text-sm font-semibold text-slate-800 mb-1">Aguardando Manifestação do MPM</h4>
+            <p className="text-xs text-slate-600 mb-4">
+              Solução assinada, sem prazo corrente. Registre o que o MPM decidiu.
+            </p>
+
+            {isRegistrandoDenuncia ? (
+              <div className="space-y-3 rounded-lg border border-indigo-300 bg-indigo-50 p-4">
+                <h5 className="text-sm font-semibold text-indigo-900">Denúncia</h5>
+                <div>
+                  <Label className="text-indigo-800">Nº do Processo Penal</Label>
+                  <Input
+                    value={numeroProcessoPenal}
+                    onChange={(e) => setNumeroProcessoPenal(e.target.value)}
+                    placeholder="Ex: 0001234-56.2026.7.11.0011"
+                    className="border-indigo-200"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={salvando || !numeroProcessoPenal.trim()}
+                    className={`${PRIMARY_BTN} flex-1`}
+                    onClick={() => {
+                      const numero = numeroProcessoPenal.trim();
+                      void avancarFluxo(
+                        "FINALIZADO",
+                        {
+                          manifestacaoMPM: "denuncia",
+                          numeroProcessoPenalMPM: numero,
+                          finalizado: true,
+                          status: "concluido",
+                        },
+                        `MPM ofereceu Denúncia. Processo Penal nº ${numero}. IPM finalizado.`,
+                      );
+                      setIsRegistrandoDenuncia(false);
+                      setNumeroProcessoPenal("");
+                    }}
+                  >
+                    Salvar e Finalizar
+                  </button>
+                  <button
+                    type="button"
+                    className={`${SECONDARY_BTN} flex-1`}
+                    disabled={salvando}
+                    onClick={() => { setIsRegistrandoDenuncia(false); setNumeroProcessoPenal(""); }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : isPedindoDiligenciaMPM ? (
+              <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+                <h5 className="text-sm font-semibold text-amber-900">Pedido de Diligência Complementar</h5>
+                <div>
+                  <Label className="text-amber-800">Data de Início do Novo Prazo</Label>
+                  <Input
+                    type="date"
+                    value={dataInicioDiligenciaMPM}
+                    onChange={(e) => setDataInicioDiligenciaMPM(e.target.value)}
+                    className="border-amber-200"
+                  />
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    Data que você define para começar a contar o prazo de {dias} dias do Encarregado.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={salvando || !dataInicioDiligenciaMPM}
+                    className={`${PRIMARY_BTN} flex-1`}
+                    onClick={() => {
+                      const novoPrazo = calcularPrazoDiligenciaComplementar(dataInicioDiligenciaMPM, dias);
+                      void avancarFluxo(
+                        "COM_ENCARREGADO",
+                        {
+                          manifestacaoMPM: "diligencia_complementar",
+                          dataInicioPrazo: dataInicioDiligenciaMPM,
+                          prazoFatal: novoPrazo,
+                          finalPrazo: novoPrazo,
+                          prazoFatalOverride: novoPrazo,
+                          status: "andamento",
+                        },
+                        `MPM pediu Diligência Complementar. Processo devolvido ao Encarregado, prazo de ${dias} dias `
+                        + `a partir de ${formatarData(dataInicioDiligenciaMPM)}.`,
+                      );
+                      setIsPedindoDiligenciaMPM(false);
+                      setDataInicioDiligenciaMPM("");
+                    }}
+                  >
+                    Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    className={`${SECONDARY_BTN} flex-1`}
+                    disabled={salvando}
+                    onClick={() => { setIsPedindoDiligenciaMPM(false); setDataInicioDiligenciaMPM(""); }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
                 <button
                   type="button"
                   className={PRIMARY_BTN}
                   disabled={salvando}
-                  onClick={() => {
-                    setNumeroAditamento("");
-                    setDataAditamento("");
-                    setDataInicioDiligencia("");
-                    setIsRegistrandoPublicacao(true);
-                  }}
+                  onClick={() =>
+                    void avancarFluxo(
+                      "FINALIZADO",
+                      { manifestacaoMPM: "arquivamento", finalizado: true, status: "concluido" },
+                      "MPM determinou o Arquivamento. IPM finalizado.",
+                    )
+                  }
                 >
-                  {tipoSolucaoPA === "diligencia_complementar" ? "Registrar Publicação" : "Registrar Publicação e Finalizar"}
+                  Arquivamento
+                </button>
+                <button
+                  type="button"
+                  className={SECONDARY_BTN}
+                  disabled={salvando}
+                  onClick={() => { setNumeroProcessoPenal(""); setIsRegistrandoDenuncia(true); }}
+                >
+                  Denúncia
+                </button>
+                <button
+                  type="button"
+                  className={`${SECONDARY_BTN} border-amber-300 text-amber-800 hover:bg-amber-50`}
+                  disabled={salvando}
+                  onClick={() => { setDataInicioDiligenciaMPM(""); setIsPedindoDiligenciaMPM(true); }}
+                >
+                  Pedido de Diligência Complementar
                 </button>
               </div>
             )}
           </div>
         );
+      }
 
       case "FINALIZADO":
       default:

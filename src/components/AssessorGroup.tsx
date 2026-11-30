@@ -257,7 +257,10 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
       const sitLegado = normalizarSituacao(processo.situacaoFluxo);
       const emFaseAssessorSolucao =
         sitPA === "FAZENDO_SOLUCAO" ||
-        sitPA === "ASSINANDO_SOLUCAO";
+        sitPA === "ASSINANDO_SOLUCAO" ||
+        // V9.z — IPM aguardando manifestação do MPM: mesma região (Mesa do
+        // Assessor), sem prazo — não pode ser inferido como "com encarregado".
+        sitPA === "AGUARDANDO_MPM";
 
       // V9.30 — mesmo cuidado de MesaPA.tsx: `situacaoFluxo` é campo legado,
       // nunca atualizado pelas transições novas. Só confia nele quando não

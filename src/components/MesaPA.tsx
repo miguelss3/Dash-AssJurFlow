@@ -290,6 +290,13 @@ export function MesaPA({
       return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
     }
 
+    // V9.z — IPM, depois da Solução assinada: sem publicação, volta direto
+    // à Mesa do Assessor (sem prazo), até o MPM se manifestar. Mesmo
+    // tratamento de FAZENDO_SOLUCAO — sai inteiramente da coluna de tipo.
+    if (situacaoPA === "AGUARDANDO_MPM") {
+      return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
+    }
+
     // 4. Se chegou aqui, está na mão do Encarregado (Em Andamento Real) —
     // ou, para tipos sem coluna fixa (Investigação Preliminar/Outros), na
     // mesa do assessor/Aguardando Distribuição. O atraso é calculado pelo

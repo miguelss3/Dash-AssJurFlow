@@ -284,6 +284,13 @@ const CardPAComponent = ({
     try {
       setEnviandoSolucao(true);
       const processoRef = doc(db, "processos", p.id);
+      // V9.z — Snapshot ANTES da transição, para o botão "Desfazer" poder
+      // restaurar — esse atalho nunca gravava isso.
+      const snapAntes = await getDoc(processoRef);
+      const dataAntes = (snapAntes.exists() ? snapAntes.data() : {}) as Record<string, unknown>;
+      const previousDoc = { ...dataAntes };
+      delete previousDoc.ultimaAcaoFluxo;
+
       const textoMovimento = `Solução (${tipoSolucao === "diligencia_complementar" ? "Diligência Complementar" : "Definitiva"}) despachada para assinatura da Chefia/Cmt por ${autorMilitar}.`;
       await updateDoc(processoRef, {
         situacaoFluxoPA: "ASSINANDO_SOLUCAO",
@@ -296,6 +303,12 @@ const CardPAComponent = ({
         descricao: textoMovimento,
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
+        ultimaAcaoFluxo: {
+          tipo: "PA",
+          criadoEm: new Date().toISOString(),
+          criadoPorNome: autorMilitar,
+          previousDoc,
+        },
       });
       await addDoc(collection(db, `processos/${p.id}/historico`), {
         autor: autorMilitar,
@@ -343,6 +356,13 @@ const CardPAComponent = ({
     try {
       setDevolvendoEncarregado(true);
       const processoRef = doc(db, "processos", p.id);
+      // V9.z — Snapshot ANTES da transição, para o botão "Desfazer" poder
+      // restaurar — esse atalho nunca gravava isso.
+      const snapAntes = await getDoc(processoRef);
+      const dataAntes = (snapAntes.exists() ? snapAntes.data() : {}) as Record<string, unknown>;
+      const previousDoc = { ...dataAntes };
+      delete previousDoc.ultimaAcaoFluxo;
+
       const textoMovimento = `Processo devolvido ao Encarregado por ${autorMilitar}. Exposição de Motivos: ${motivo} Novo prazo combinado: ${formatarData(novoPrazoInterno)}.`;
       await updateDoc(processoRef, {
         situacaoFluxoPA: "COM_ENCARREGADO",
@@ -351,6 +371,12 @@ const CardPAComponent = ({
         descricao: textoMovimento,
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
+        ultimaAcaoFluxo: {
+          tipo: "PA",
+          criadoEm: new Date().toISOString(),
+          criadoPorNome: autorMilitar,
+          previousDoc,
+        },
       });
       await addDoc(collection(db, `processos/${p.id}/historico`), {
         autor: autorMilitar,
@@ -521,7 +547,11 @@ const CardPAComponent = ({
             // precisa continuar disponível ali, senão o processo fica sem
             // nenhum jeito de avançar o fluxo.
             const ehIPouOutros = resolverModalPA(p.tipoPA) === "IP";
-            const mostrarAcao = !dentroDaMesaDoAssessor || ehIPouOutros;
+            // V9.z — IPM em AGUARDANDO_MPM (Arquivamento/Denúncia/Diligência
+            // Complementar) não tem atalho dedicado no card — só o modal
+            // "Ação" cobre essas 3 opções, então ele precisa continuar
+            // disponível mesmo dentro da Mesa do Assessor.
+            const mostrarAcao = !dentroDaMesaDoAssessor || ehIPouOutros || p.situacaoFluxoPA === "AGUARDANDO_MPM";
             return (
             <div className="space-y-2 mt-3 pt-3 border-t border-slate-100">
               <div className={`grid gap-2 ${mostrarAcao ? "grid-cols-3" : (onEdit ? "grid-cols-2" : "grid-cols-1")}`}>

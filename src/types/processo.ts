@@ -18,6 +18,10 @@ export type SituacaoFluxoPA =
   | "COM_ENCARREGADO"
   | "FAZENDO_SOLUCAO"
   | "ASSINANDO_SOLUCAO"
+  // V9.z — Exclusivo do IPM: depois da Solução assinada (sem publicação,
+  // diferente da Sindicância), volta à Mesa do Assessor, sem prazo, até o
+  // MPM se manifestar (Arquivamento/Denúncia/Diligência Complementar).
+  | "AGUARDANDO_MPM"
   | "FINALIZADO";
 
 export const LABEL_SITUACAO_PA: Record<SituacaoFluxoPA, string> = {
@@ -27,6 +31,7 @@ export const LABEL_SITUACAO_PA: Record<SituacaoFluxoPA, string> = {
   COM_ENCARREGADO: "Com o Encarregado",
   FAZENDO_SOLUCAO: "Fazendo Solução/Parecer",
   ASSINANDO_SOLUCAO: "Aguardando Assinatura da Solução",
+  AGUARDANDO_MPM: "Aguardando Manifestação do MPM",
   FINALIZADO: "Finalizado",
 };
 
@@ -210,6 +215,11 @@ export interface Processo {
   // finaliza ("definitiva") ou volta ao Encarregado com novo prazo
   // ("diligencia_complementar"). Não se aplica a IPM/Conselho.
   tipoSolucaoPA?: "definitiva" | "diligencia_complementar";
+  // V9.z — IPM, estado AGUARDANDO_MPM: qual das 3 manifestações o MPM deu.
+  // "denuncia" exige numeroProcessoPenalMPM; "diligencia_complementar" volta
+  // o processo ao Encarregado (ver COM_ENCARREGADO/dataInicioPrazo/prazoFatal).
+  manifestacaoMPM?: "arquivamento" | "denuncia" | "diligencia_complementar";
+  numeroProcessoPenalMPM?: string;
   // V5.0 — Máquina de estados exclusiva dos Conselhos.
   situacaoFluxoConselho?: SituacaoFluxoConselho;
   numeroMemoriaAth?: string;

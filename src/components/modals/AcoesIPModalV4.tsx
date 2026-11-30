@@ -211,6 +211,13 @@ export function AcoesIPModalV4({
     setSalvando(true);
     try {
       const processoRef = doc(db, "processos", processoId);
+      // V9.z — Snapshot ANTES da transição, para o botão "Desfazer" (CardPA)
+      // poder restaurar — esse fluxo nunca gravava isso.
+      const snapAntes = await getDoc(processoRef);
+      const dataAntes = (snapAntes.exists() ? snapAntes.data() : {}) as Record<string, unknown>;
+      const previousDoc = { ...dataAntes };
+      delete previousDoc.ultimaAcaoFluxo;
+
       const payload: Record<string, unknown> = {
         situacaoFluxoIP: novaSituacao,
         // V9.18 — "Último Movimento" (descricao) sempre reflete a transição
@@ -219,6 +226,12 @@ export function AcoesIPModalV4({
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
         ...extraData,
+        ultimaAcaoFluxo: {
+          tipo: "IP",
+          criadoEm: new Date().toISOString(),
+          criadoPorNome: autorMilitar,
+          previousDoc,
+        },
       };
       if (isFinalizando) {
         payload.finalizado = true;

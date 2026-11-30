@@ -336,6 +336,7 @@ service cloud.firestore {
         request.resource.data.prazoToleranciaDUDias is number &&
         request.resource.data.prazoIPMInicialDias is number &&
         request.resource.data.prazoIPMProrrogacaoDias is number &&
+        request.resource.data.prazoIPMDiligenciaComplementarDias is number &&
         request.resource.data.prazoSindicanciaInicialDias is number &&
         request.resource.data.prazoSindicanciaProrrogacaoDias is number &&
         request.resource.data.prazoSindicanciaDiligenciaComplementarDias is number &&
@@ -366,6 +367,7 @@ service cloud.firestore {
         request.resource.data.prazoToleranciaDUDias is number &&
         request.resource.data.prazoIPMInicialDias is number &&
         request.resource.data.prazoIPMProrrogacaoDias is number &&
+        request.resource.data.prazoIPMDiligenciaComplementarDias is number &&
         request.resource.data.prazoSindicanciaInicialDias is number &&
         request.resource.data.prazoSindicanciaProrrogacaoDias is number &&
         request.resource.data.prazoSindicanciaDiligenciaComplementarDias is number &&

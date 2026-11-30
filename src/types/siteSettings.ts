@@ -1,6 +1,10 @@
 export interface ProcessualDeadlineSettings {
   prazoIPMInicialDias: number;
   prazoIPMProrrogacaoDias: number;
+  // V9.z — Pedido de Diligência Complementar do MPM (estado AGUARDANDO_MPM):
+  // processo volta ao Encarregado com esse prazo, a partir da data que o
+  // assessor registrar nesse momento.
+  prazoIPMDiligenciaComplementarDias: number;
   prazoSindicanciaInicialDias: number;
   prazoSindicanciaProrrogacaoDias: number;
   // V9.z — Diligência Complementar da Sindicância: quando, ao enviar a
@@ -118,6 +122,7 @@ export const SITE_SETTINGS_DOC_ID = "layoutPrincipal";
 export const DEFAULT_PROCESSUAL_DEADLINES: ProcessualDeadlineSettings = {
   prazoIPMInicialDias: 40,
   prazoIPMProrrogacaoDias: 20,
+  prazoIPMDiligenciaComplementarDias: 10,
   prazoSindicanciaInicialDias: 30,
   prazoSindicanciaProrrogacaoDias: 20,
   prazoSindicanciaDiligenciaComplementarDias: 20,
