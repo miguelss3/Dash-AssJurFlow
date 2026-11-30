@@ -141,17 +141,21 @@ export default function AjustesPA(props: AjustesPAProps) {
 
                   <div className="space-y-2 rounded-2xl border border-border bg-muted/20 p-4 md:col-span-2">
                     <p className="text-xs font-bold uppercase tracking-wide text-purple-700">Sindicância</p>
-                    <div className="grid gap-4 md:grid-cols-3 mt-3">
+                    <div className="grid gap-4 md:grid-cols-4 mt-3">
                       <div>
-                        <Label>Prazo Inicial (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Prazo Inicial (dias)</Label>
                         <Input type="number" min={1} value={form.prazoSindicanciaInicialDias} onChange={(e) => updateField("prazoSindicanciaInicialDias", e.target.valueAsNumber || 0)} />
                       </div>
                       <div>
-                        <Label>Prorrogação (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Prorrogação (dias)</Label>
                         <Input type="number" min={1} value={form.prazoSindicanciaProrrogacaoDias} onChange={(e) => updateField("prazoSindicanciaProrrogacaoDias", e.target.valueAsNumber || 0)} />
                       </div>
                       <div>
-                        <Label>Tolerância (dias)</Label>
+                        <Label className="min-h-[2.25rem] flex items-end">Diligência Complementar (dias)</Label>
+                        <Input type="number" min={1} value={form.prazoSindicanciaDiligenciaComplementarDias} onChange={(e) => updateField("prazoSindicanciaDiligenciaComplementarDias", e.target.valueAsNumber || 0)} />
+                      </div>
+                      <div>
+                        <Label className="min-h-[2.25rem] flex items-end">Tolerância (dias)</Label>
                         <Input type="number" min={0} value={form.prazoToleranciaSindicanciaDias} onChange={(e) => updateField("prazoToleranciaSindicanciaDias", Math.max(0, e.target.valueAsNumber || 0))} />
                       </div>
                     </div>

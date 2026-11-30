@@ -205,6 +205,11 @@ export interface Processo {
   membrosConselho?: string;
   // V4.0 — Nova máquina de estados (paralela ao `situacaoFluxo` legado).
   situacaoFluxoPA?: SituacaoFluxoPA;
+  // V9.z — Escolhido pelo assessor ao despachar a Solução da Sindicância
+  // para assinatura: define se, depois de assinada e publicada, o processo
+  // finaliza ("definitiva") ou volta ao Encarregado com novo prazo
+  // ("diligencia_complementar"). Não se aplica a IPM/Conselho.
+  tipoSolucaoPA?: "definitiva" | "diligencia_complementar";
   // V5.0 — Máquina de estados exclusiva dos Conselhos.
   situacaoFluxoConselho?: SituacaoFluxoConselho;
   numeroMemoriaAth?: string;

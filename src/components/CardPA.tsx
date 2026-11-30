@@ -108,6 +108,7 @@ const CardPAComponent = ({
 }: CardPAProps) => {
   const p = processo || pAntigo!;
   const { user } = useAuth();
+  const ehSindicancia = p.tipoPA === "Sindicância";
   const marcarComoLido = () => onMarcarComoLido?.(p.id);
   const fundoDestaque = /^#([0-9a-fA-F]{6})$/.test(corDestaque || "") ? `${corDestaque}33` : undefined;
 
@@ -186,6 +187,7 @@ const CardPAComponent = ({
   const [reativando, setReativando] = useState(false);
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviandoSolucao, setEnviandoSolucao] = useState(false);
+  const [modalTipoSolucao, setModalTipoSolucao] = useState(false);
   const [modalDevolverEncarregado, setModalDevolverEncarregado] = useState(false);
   const [exposicaoMotivos, setExposicaoMotivos] = useState("");
   const [novoPrazoInterno, setNovoPrazoInterno] = useState("");
@@ -274,13 +276,18 @@ const CardPAComponent = ({
   // V9.13 — Atalho direto no card: evita abrir o modal "Ação" só para
   // despachar a solução pronta para assinatura da Chefia/Cmt. Mesma
   // transição que o botão "Despachar Solução para Chefia" do AcoesPAModalV4.
-  const enviarSolucaoParaAssinatura = async () => {
+  // V9.z — Para Sindicância, o assessor precisa dizer se a Solução é
+  // definitiva ou se trata de Diligência Complementar (volta ao Encarregado
+  // com novo prazo depois de publicada) — isso define o que acontece depois
+  // da assinatura, lá na tela de "Registrar Publicação".
+  const enviarSolucaoParaAssinatura = async (tipoSolucao: "definitiva" | "diligencia_complementar") => {
     try {
       setEnviandoSolucao(true);
       const processoRef = doc(db, "processos", p.id);
-      const textoMovimento = `Solução despachada para assinatura da Chefia/Cmt por ${autorMilitar}.`;
+      const textoMovimento = `Solução (${tipoSolucao === "diligencia_complementar" ? "Diligência Complementar" : "Definitiva"}) despachada para assinatura da Chefia/Cmt por ${autorMilitar}.`;
       await updateDoc(processoRef, {
         situacaoFluxoPA: "ASSINANDO_SOLUCAO",
+        tipoSolucaoPA: tipoSolucao,
         // V9.22 — marca o início do prazo de 5 dias do Cmt para assinar.
         dataDespachoAssinatura: new Date().toISOString().slice(0, 10),
         // V9.15 — sem isto, "Último Movimento" no card continua mostrando o
@@ -303,6 +310,7 @@ const CardPAComponent = ({
       toast.error("Não foi possível enviar a solução para assinatura.");
     } finally {
       setEnviandoSolucao(false);
+      setModalTipoSolucao(false);
     }
   };
 
@@ -477,7 +485,15 @@ const CardPAComponent = ({
               size="sm"
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 mt-1"
               disabled={enviandoSolucao}
-              onClick={(e) => { e.stopPropagation(); marcarComoLido(); void enviarSolucaoParaAssinatura(); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                marcarComoLido();
+                if (ehSindicancia) {
+                  setModalTipoSolucao(true);
+                } else {
+                  void enviarSolucaoParaAssinatura("definitiva");
+                }
+              }}
             >
               <Send className="w-3 h-3 mr-1" /> {enviandoSolucao ? "Enviando..." : "Enviar Solução para Assinatura"}
             </Button>
@@ -622,6 +638,47 @@ const CardPAComponent = ({
               <Button type="button" variant="outline" onClick={() => setModalReativar(false)} disabled={reativando}>Cancelar</Button>
               <Button type="button" onClick={reativarProcesso} disabled={reativando || !onReativarProcesso}>
                 {reativando ? "Reabrindo..." : "Confirmar Reabertura"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {modalTipoSolucao && (
+        <Dialog open={modalTipoSolucao} onOpenChange={setModalTipoSolucao}>
+          <DialogContent onClick={(e) => e.stopPropagation()}>
+            <DialogHeader>
+              <DialogTitle>Tipo da Solução</DialogTitle>
+              <DialogDescription>
+                Essa Solução é definitiva ou pede Diligência Complementar?
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
+                disabled={enviandoSolucao}
+                onClick={(e) => { e.stopPropagation(); void enviarSolucaoParaAssinatura("definitiva"); }}
+              >
+                Solução Definitiva
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-amber-300 text-amber-800 hover:bg-amber-50"
+                disabled={enviandoSolucao}
+                onClick={(e) => { e.stopPropagation(); void enviarSolucaoParaAssinatura("diligencia_complementar"); }}
+              >
+                Diligência Complementar
+              </Button>
+              <p className="text-[11px] text-slate-500 pt-1">
+                Diligência Complementar: depois de publicada, o processo volta ao Encarregado com um
+                novo prazo (configurável em Ajustes do Site → PA → Sindicância).
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setModalTipoSolucao(false)} disabled={enviandoSolucao}>
+                Cancelar
               </Button>
             </DialogFooter>
           </DialogContent>

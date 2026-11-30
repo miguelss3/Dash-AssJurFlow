@@ -486,6 +486,19 @@ export function calcularPrazoAssinaturaSolucao(dataDespacho: unknown, dias = 5):
   return format(data, "yyyy-MM-dd");
 }
 
+// V9.z — Diligência Complementar da Sindicância (ASSINANDO_SOLUCAO →
+// COM_ENCARREGADO): prazo em dias corridos (padrão 20, configurável em
+// Ajustes do Site) a partir da data que o ASSESSOR registrar nesse momento —
+// não da data de publicação do aditamento. Mesma convenção de "dia 1 =
+// própria data de início" usada no prazo inicial da Sindicância.
+export function calcularPrazoDiligenciaComplementar(dataInicio: unknown, dias = 20): string | undefined {
+  const base = toDateLocal(dataInicio);
+  if (!base) return undefined;
+  const data = new Date(base);
+  data.setDate(data.getDate() + dias - 1);
+  return format(data, "yyyy-MM-dd");
+}
+
 export function statusPrazo(prazo: unknown): StatusPrazo {
   if (!prazo) return "safe"; // Sem prazo = não tem urgência
   const d = diasRestantes(prazo);

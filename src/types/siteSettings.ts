@@ -3,6 +3,11 @@ export interface ProcessualDeadlineSettings {
   prazoIPMProrrogacaoDias: number;
   prazoSindicanciaInicialDias: number;
   prazoSindicanciaProrrogacaoDias: number;
+  // V9.z — Diligência Complementar da Sindicância: quando, ao enviar a
+  // Solução para assinatura, o assessor marca que ela não é definitiva, o
+  // processo volta ao Encarregado com esse prazo (em dias corridos), a
+  // partir da data que o próprio assessor registrar (não da publicação).
+  prazoSindicanciaDiligenciaComplementarDias: number;
   prazoConselhoInicialDias: number;
   prazoConselhoProrrogacaoDias: number;
   // V4.5 — Dias de tolerância por tipo de PA (ver nivelUrgenciaPA em
@@ -115,6 +120,7 @@ export const DEFAULT_PROCESSUAL_DEADLINES: ProcessualDeadlineSettings = {
   prazoIPMProrrogacaoDias: 20,
   prazoSindicanciaInicialDias: 30,
   prazoSindicanciaProrrogacaoDias: 20,
+  prazoSindicanciaDiligenciaComplementarDias: 20,
   prazoConselhoInicialDias: 30,
   prazoConselhoProrrogacaoDias: 20,
   prazoToleranciaIPMDias: 2,

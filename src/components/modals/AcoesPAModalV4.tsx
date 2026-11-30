@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addDoc, collection, doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { dataCivilAtual, formatarData } from "@/lib/prazo";
+import { calcularPrazoDiligenciaComplementar, dataCivilAtual, formatarData } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -101,6 +101,9 @@ export function AcoesPAModalV4({
   const [carregando, setCarregando] = useState<boolean>(true);
   const [parte, setParte] = useState<string>("");
   const [situacaoAtualState, setSituacaoAtualState] = useState<SituacaoFluxoPA>("FAZENDO_PORTARIA");
+  const [tipoPA, setTipoPA] = useState<string>("");
+  // V9.z — Ver AcoesPAModalV4 "FAZENDO_SOLUCAO"/"ASSINANDO_SOLUCAO" abaixo.
+  const [tipoSolucaoPA, setTipoSolucaoPA] = useState<"definitiva" | "diligencia_complementar">("definitiva");
 
   // V9.2 — Recebimento manual de autos (fase COM_ENCARREGADO).
   // Sugestão de 10 dias é aplicada apenas no momento de abrir o formulário;
@@ -116,6 +119,10 @@ export function AcoesPAModalV4({
   const [isRegistrandoPublicacao, setIsRegistrandoPublicacao] = useState<boolean>(false);
   const [numeroAditamento, setNumeroAditamento] = useState<string>("");
   const [dataAditamento, setDataAditamento] = useState<string>("");
+  // V9.z — Só usado quando tipoSolucaoPA === "diligencia_complementar": data
+  // que o próprio assessor registra para começar a contar o novo prazo (não
+  // é a data de publicação do aditamento).
+  const [dataInicioDiligencia, setDataInicioDiligencia] = useState<string>("");
 
   // ---------------- Carga ----------------
   useEffect(() => {
@@ -131,6 +138,12 @@ export function AcoesPAModalV4({
         const sit = getSituacaoInicial(data);
         setSituacaoAtualState(sit);
         setParte(((data?.cliente as string | undefined) || "").toString());
+        setTipoPA(((data?.tipoPA as string | undefined) || "").toString());
+        setTipoSolucaoPA(
+          (data?.tipoSolucaoPA as string | undefined) === "diligencia_complementar"
+            ? "diligencia_complementar"
+            : "definitiva",
+        );
 
         // --- ADIÇÃO: AUTO-PREENCHIMENTO DA DATA DE CIENTE ---
         // Se o processo estiver aguardando entrega, preenche com hoje.
@@ -439,30 +452,61 @@ export function AcoesPAModalV4({
           </div>
         );
 
-      case "FAZENDO_SOLUCAO":
+      case "FAZENDO_SOLUCAO": {
+        const despacharSolucao = (tipoSolucao: "definitiva" | "diligencia_complementar") =>
+          void avancarFluxo(
+            "ASSINANDO_SOLUCAO",
+            {
+              // V9.22 — marca o início do prazo de 5 dias do Cmt para assinar.
+              dataDespachoAssinatura: new Date().toISOString().slice(0, 10),
+              tipoSolucaoPA: tipoSolucao,
+            },
+            `Solução (${tipoSolucao === "diligencia_complementar" ? "Diligência Complementar" : "Definitiva"}) despachada para assinatura da Chefia/Cmt.`,
+          );
+
         return (
           <div className={FORM_CONTAINER}>
             <h4 className="text-sm font-semibold text-slate-800 mb-1">Solução / Parecer</h4>
             <p className="text-xs text-slate-600 mb-4">
               Elabore a Solução do processo e despache para assinatura da Chefia/Cmt.
             </p>
-            <button
-              type="button"
-              disabled={salvando}
-              className={PRIMARY_BTN}
-              onClick={() =>
-                void avancarFluxo(
-                  "ASSINANDO_SOLUCAO",
-                  // V9.22 — marca o início do prazo de 5 dias do Cmt para assinar.
-                  { dataDespachoAssinatura: new Date().toISOString().slice(0, 10) },
-                  "Solução despachada para assinatura da Chefia/Cmt.",
-                )
-              }
-            >
-              Despachar Solução para Chefia
-            </button>
+            {tipoPA === "Sindicância" ? (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700">Essa Solução é definitiva ou pede Diligência Complementar?</p>
+                <button
+                  type="button"
+                  disabled={salvando}
+                  className={PRIMARY_BTN}
+                  onClick={() => despacharSolucao("definitiva")}
+                >
+                  Despachar como Solução Definitiva
+                </button>
+                <button
+                  type="button"
+                  disabled={salvando}
+                  className={`${SECONDARY_BTN} border-amber-300 text-amber-800 hover:bg-amber-50`}
+                  onClick={() => despacharSolucao("diligencia_complementar")}
+                >
+                  Despachar como Diligência Complementar
+                </button>
+                <p className="text-[11px] text-slate-500">
+                  Diligência Complementar: depois de publicada, o processo volta ao Encarregado com
+                  novo prazo (configurável em Ajustes do Site → PA → Sindicância).
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={salvando}
+                className={PRIMARY_BTN}
+                onClick={() => despacharSolucao("definitiva")}
+              >
+                Despachar Solução para Chefia
+              </button>
+            )}
           </div>
         );
+      }
 
       case "ASSINANDO_SOLUCAO":
         return (
@@ -507,6 +551,7 @@ export function AcoesPAModalV4({
                           prazoFatal: null,
                           finalPrazo: null,
                           prazoFatalOverride: null,
+                          tipoSolucaoPA: null,
                         },
                         `Chefia/Cmt devolveu a Solução para correção. Motivo: ${motivo} Prazo da solução zerado — aguardando novo prazo.`,
                       );
@@ -549,37 +594,87 @@ export function AcoesPAModalV4({
                     />
                   </div>
                 </div>
+
+                {tipoSolucaoPA === "diligencia_complementar" && (
+                  <div>
+                    <Label className="text-indigo-800">Data de Início do Novo Prazo (Diligência Complementar)</Label>
+                    <Input
+                      type="date"
+                      value={dataInicioDiligencia}
+                      onChange={(e) => setDataInicioDiligencia(e.target.value)}
+                      className="border-indigo-200"
+                    />
+                    <p className="text-[11px] text-indigo-700 mt-1">
+                      Não é a data da publicação — é a data que você define para começar a contar o
+                      prazo de {siteSettings?.prazoSindicanciaDiligenciaComplementarDias ?? 20} dias do Encarregado.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={salvando || !numeroAditamento.trim() || !dataAditamento}
+                    disabled={
+                      salvando
+                      || !numeroAditamento.trim()
+                      || !dataAditamento
+                      || (tipoSolucaoPA === "diligencia_complementar" && !dataInicioDiligencia)
+                    }
                     className={`${PRIMARY_BTN} flex-1`}
                     onClick={() => {
                       const numero = numeroAditamento.trim();
-                      // V9.23 — Registrar a publicação do aditamento já
-                      // finaliza o PA: depois de publicado não sobra mais
-                      // ação pendente, então não faz sentido um clique extra
-                      // em "Finalizar Processo" (removido).
-                      void avancarFluxo(
-                        "FINALIZADO",
-                        {
-                          aditamentoNumero: numero,
-                          aditamentoData: dataAditamento,
-                          finalizado: true,
-                          status: "concluido",
-                        },
-                        `Publicação registrada: ${numero}, em ${formatarData(dataAditamento)}. Processo Administrativo finalizado.`,
-                      );
+
+                      if (tipoSolucaoPA === "diligencia_complementar") {
+                        // V9.z — Diligência Complementar: a publicação é
+                        // registrada, mas o PA NÃO finaliza — volta ao
+                        // Encarregado com um prazo novo, contado a partir da
+                        // data que o assessor registrar aqui (não da
+                        // publicação).
+                        const dias = siteSettings?.prazoSindicanciaDiligenciaComplementarDias ?? 20;
+                        const novoPrazo = calcularPrazoDiligenciaComplementar(dataInicioDiligencia, dias);
+                        void avancarFluxo(
+                          "COM_ENCARREGADO",
+                          {
+                            aditamentoNumero: numero,
+                            aditamentoData: dataAditamento,
+                            dataInicioPrazo: dataInicioDiligencia,
+                            prazoFatal: novoPrazo,
+                            finalPrazo: novoPrazo,
+                            prazoFatalOverride: novoPrazo,
+                            tipoSolucaoPA: null,
+                            status: "andamento",
+                          },
+                          `Publicação registrada: ${numero}, em ${formatarData(dataAditamento)}. `
+                          + `Diligência Complementar: processo devolvido ao Encarregado, prazo de ${dias} dias `
+                          + `a partir de ${formatarData(dataInicioDiligencia)}.`,
+                        );
+                      } else {
+                        // V9.23 — Registrar a publicação do aditamento já
+                        // finaliza o PA: depois de publicado não sobra mais
+                        // ação pendente, então não faz sentido um clique extra
+                        // em "Finalizar Processo" (removido).
+                        void avancarFluxo(
+                          "FINALIZADO",
+                          {
+                            aditamentoNumero: numero,
+                            aditamentoData: dataAditamento,
+                            finalizado: true,
+                            status: "concluido",
+                          },
+                          `Publicação registrada: ${numero}, em ${formatarData(dataAditamento)}. Processo Administrativo finalizado.`,
+                        );
+                      }
                       setIsRegistrandoPublicacao(false);
+                      setDataInicioDiligencia("");
                     }}
                   >
-                    Salvar Publicação e Finalizar
+                    {tipoSolucaoPA === "diligencia_complementar" ? "Salvar Publicação e Devolver ao Encarregado" : "Salvar Publicação e Finalizar"}
                   </button>
                   <button
                     type="button"
                     className={`${SECONDARY_BTN} flex-1`}
                     disabled={salvando}
-                    onClick={() => setIsRegistrandoPublicacao(false)}
+                    onClick={() => { setIsRegistrandoPublicacao(false); setDataInicioDiligencia(""); }}
                   >
                     Cancelar
                   </button>
@@ -602,10 +697,11 @@ export function AcoesPAModalV4({
                   onClick={() => {
                     setNumeroAditamento("");
                     setDataAditamento("");
+                    setDataInicioDiligencia("");
                     setIsRegistrandoPublicacao(true);
                   }}
                 >
-                  Registrar Publicação e Finalizar
+                  {tipoSolucaoPA === "diligencia_complementar" ? "Registrar Publicação" : "Registrar Publicação e Finalizar"}
                 </button>
               </div>
             )}
