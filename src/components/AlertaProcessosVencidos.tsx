@@ -39,6 +39,20 @@ const TEMA: Record<SetorAlerta, { border: string; bg: string; text: string; icon
   },
 };
 
+// Monta "2 Sindicância, 1 IPM" a partir dos processos vencidos — só faz
+// sentido para PA (cada tipoPA é um procedimento distinto); DU não tem
+// subtipo equivalente, então o chamador só usa isso para setor "PA".
+function detalheTipos(lista: Processo[]): string {
+  const porTipo = new Map<string, number>();
+  lista.forEach((p) => {
+    const tipo = (p.tipoPA || "").trim() || "Outros";
+    porTipo.set(tipo, (porTipo.get(tipo) || 0) + 1);
+  });
+  return Array.from(porTipo.entries())
+    .map(([tipo, qtd]) => `${qtd} ${tipo}`)
+    .join(", ");
+}
+
 function chaveDismiss(setor: SetorAlerta): string {
   return `assjur:aviso:vencidoCritico:${setor}`;
 }
@@ -84,10 +98,10 @@ export function AlertaProcessosVencidos({ setor, processos, siteSettings, ehAdmi
   if (ehAdmin) {
     if (ciente) return null;
 
-    const porAssessor = new Map<string, number>();
+    const porAssessor = new Map<string, Processo[]>();
     criticos.forEach((p) => {
       const nome = (p.responsavel || "").trim() || "Sem responsável";
-      porAssessor.set(nome, (porAssessor.get(nome) || 0) + 1);
+      porAssessor.set(nome, [...(porAssessor.get(nome) || []), p]);
     });
 
     const darCiencia = () => {
@@ -106,9 +120,10 @@ export function AlertaProcessosVencidos({ setor, processos, siteSettings, ehAdmi
           <div className="flex-1 space-y-2">
             <h4 className={`font-bold ${tema.text} text-sm`}>Processos {setor} além da tolerância</h4>
             <ul className={`text-sm ${tema.text} space-y-1`}>
-              {Array.from(porAssessor.entries()).map(([nome, qtd]) => (
+              {Array.from(porAssessor.entries()).map(([nome, lista]) => (
                 <li key={nome}>
-                  <b>{nome}</b>: {qtd} processo{qtd === 1 ? "" : "s"} vencido{qtd === 1 ? "" : "s"} além da tolerância.
+                  <b>{nome}</b>: {lista.length} processo{lista.length === 1 ? "" : "s"} vencido{lista.length === 1 ? "" : "s"} além
+                  da tolerância{setor === "PA" ? ` (${detalheTipos(lista)})` : ""}.
                 </li>
               ))}
             </ul>
