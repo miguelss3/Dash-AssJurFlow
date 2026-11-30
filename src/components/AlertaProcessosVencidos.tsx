@@ -145,7 +145,7 @@ export function AlertaProcessosVencidos({ setor, processos, siteSettings, ehAdmi
       <AlertTriangle className={`h-5 w-5 ${tema.icon} shrink-0`} />
       <p className={`text-sm ${tema.text}`}>
         Você tem <b>{meus.length}</b> processo{meus.length === 1 ? "" : "s"} {setor} vencido{meus.length === 1 ? "" : "s"} além
-        da tolerância. Confira na sua mesa.
+        da tolerância{setor === "PA" ? ` (${detalheTipos(meus)})` : ""}. Confira na sua mesa.
       </p>
     </div>
   );

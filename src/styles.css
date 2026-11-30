@@ -155,6 +155,17 @@
     cursor: pointer;
   }
 
+  /* A tela cabe em qualquer monitor a 100% de zoom sem precisar de barra de
+     rolagem lateral na página inteira — algum componente pontual ficando
+     um pouco largo demais não "estoura" a página, fica só contido aqui.
+     Áreas que precisam rolar na horizontal de propósito (Kanban, abas) já
+     têm seu próprio contêiner com overflow-x-auto, que continua rolando
+     normalmente — isso aqui só afeta a página como um todo. */
+  html, body {
+    overflow-x: hidden;
+    max-width: 100vw;
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
