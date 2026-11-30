@@ -39,7 +39,7 @@ type ProrrogacaoEditavel = {
 
 const TIPOS_PA = ["IPM", "Sindicância", "Conselho de Disciplina", "Conselho de Justificação", "Investigação Preliminar", "Requerimento Administrativo", "Outros"];
 const POSTOS_CONSELHO = ["Cap", "Maj", "TC", "Cel"];
-const POSTOS_ENCARREGADO = ["Sgt", "Ten", "Cap", "Maj", "TC", "Cel"];
+const POSTOS_ENCARREGADO = ["Sgt", "ST", "Ten", "Cap", "Maj", "TC", "Cel"];
 
 const sanitizarPayload = (obj: unknown): unknown => {
   if (obj === undefined) return null;
