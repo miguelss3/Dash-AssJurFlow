@@ -13,7 +13,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
-import { diaUtilAnteriorOuIgual } from "@/lib/prazo";
+import { dataCivilAtual, diaUtilAnteriorOuIgual } from "@/lib/prazo";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
@@ -107,7 +107,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
   const [numeroProcesso, setNumeroProcesso] = useState("");
   const [parte, setParte] = useState("");
   const [assunto, setAssunto] = useState("");
-  const [dataEntrada, setDataEntrada] = useState(new Date().toISOString().split("T")[0]);
+  const [dataEntrada, setDataEntrada] = useState(dataCivilAtual());
   const [observacoes, setObservacoes] = useState("");
 
   const [origemDU, setOrigemDU] = useState("");
@@ -126,7 +126,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
     setNumeroProcesso("");
     setParte("");
     setAssunto("");
-    setDataEntrada(new Date().toISOString().split("T")[0]);
+    setDataEntrada(dataCivilAtual());
     setObservacoes("");
     setOrigemDU("");
     setSecaoDU("SVP");
@@ -143,7 +143,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
     setNumeroProcesso(p.numero || "");
     setParte(p.cliente || "");
     setAssunto(p.tipoAcao || "");
-    setDataEntrada(p.dataEntrada || new Date().toISOString().split("T")[0]);
+    setDataEntrada(p.dataEntrada || dataCivilAtual());
     setObservacoes(p.observacoes || "");
 
     setOrigemDU(p.origemDU || "");

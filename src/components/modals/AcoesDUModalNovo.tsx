@@ -402,19 +402,6 @@ export function AcoesDUModalNovo({
       // V2.23 — Sanitização defensiva: o Firestore rejeita writes com
       // `undefined` ("Unsupported field value: undefined"). Convertemos
       // recursivamente undefined → null nos objetos que serão gravados.
-      const sanitizar = (valor: unknown): unknown => {
-        if (valor === undefined) return null;
-        if (Array.isArray(valor)) return valor.map(sanitizar);
-        if (valor && typeof valor === "object" && !(valor instanceof Date)) {
-          const out: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(valor as Record<string, unknown>)) {
-            out[k] = sanitizar(v);
-          }
-          return out;
-        }
-        return valor;
-      };
-
       const pedidoSubsidiosPatch = sanitizar({
         ...pedidoAtual,
         acaoPrincipal: acaoEfetiva,

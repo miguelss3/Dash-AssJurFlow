@@ -595,3 +595,13 @@ export function classesPrazo(status: StatusPrazo): {
 export function mesAtualLocal(): Date {
   return new Date();
 }
+
+// Data civil de hoje (fuso local), no formato YYYY-MM-DD. Evita o bug de
+// fuso horário de `new Date().toISOString().split("T")[0]` (que usa UTC e
+// pode "recuar"/"avançar" um dia perto da meia-noite em fusos negativos
+// como o do Brasil).
+export function dataCivilAtual(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}

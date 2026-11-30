@@ -12,7 +12,7 @@ import { collection, addDoc, updateDoc, doc, Timestamp, setDoc, getDoc, query, w
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
-import { calcularFaixasProrrogacaoPA, calcularPrazoFinalPA } from "@/lib/prazo";
+import { calcularFaixasProrrogacaoPA, calcularPrazoFinalPA, dataCivilAtual } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import {
   DEFAULT_ASSUNTOS_PA_SINDICANCIA,
@@ -125,7 +125,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
   const [numeroProcesso, setNumeroProcesso] = useState("");
   const [parte, setParte] = useState("");
   const [assunto, setAssunto] = useState("");
-  const [dataEntrada, setDataEntrada] = useState(new Date().toISOString().split("T")[0]);
+  const [dataEntrada, setDataEntrada] = useState(dataCivilAtual());
   const [observacoes, setObservacoes] = useState("");
 
   const [tipoPA, setTipoPA] = useState("");
@@ -145,7 +145,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
     setNumeroProcesso("");
     setParte("");
     setAssunto("");
-    setDataEntrada(new Date().toISOString().split("T")[0]);
+    setDataEntrada(dataCivilAtual());
     setObservacoes("");
     setTipoPA("");
     setPostoEncarregado("");
@@ -161,7 +161,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
     setNumeroProcesso(p.numero || "");
     setParte(p.cliente || "");
     setAssunto(p.tipoAcao || "");
-    setDataEntrada(p.dataEntrada || new Date().toISOString().split("T")[0]);
+    setDataEntrada(p.dataEntrada || dataCivilAtual());
     setObservacoes(p.observacoes || "");
 
     setTipoPA(p.tipoPA || "");

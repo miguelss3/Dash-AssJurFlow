@@ -269,7 +269,6 @@ export function useAuth() {
         /* sem sessionStorage disponível — nada a limpar */
       }
       setUser(null);
-      // console.log("✅ Logout realizado");
     } catch (error: any) {
       console.error("❌ Erro no logout:", error);
       throw error;

@@ -322,11 +322,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 procData.finalizado === true ||
                 statusOriginalNorm === "finalizado" ||
                 statusOriginalNorm === "concluido";
-        
-        // if (estaFinalizado) {
-        //   console.log(`⚠️ PROCESSO FINALIZADO: ${procData.numeroProcesso} (finalizado=${procData.finalizado}, status="${procData.status}")`);
-        // }
-        
+
               const statusMapeado: StatusProcesso = estaFinalizado
                 ? "concluido"
                 : (statusMapLegacy[statusOriginalNorm] || "andamento");
@@ -457,36 +453,8 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                   : undefined,
               };
         
-        // console.log(`📦 Processo ${processoMapeado.numero}: status="${processoMapeado.status}", responsavel="${processoMapeado.responsavel}", setor=${processoMapeado.setor}, finalizado_firebase=${procData.finalizado}`);
               listaProcessos.push(processoMapeado);
             });
-      
-      // Debug
-      // if (listaProcessos.length > 0) {
-      //   console.log("🔄 Mapeamento com distribuições:");
-      //   console.log(`  Total processos: ${listaProcessos.length}`);
-      //   console.log(`  Total distribuições: ${distribuicoesCache.length}`);
-      //   console.log("  Exemplo - responsável:", listaProcessos[0].responsavel);
-      //   console.log("  Exemplo - último movimento:", listaProcessos[0].descricao);
-      //   console.log("  Exemplo - setor:", listaProcessos[0].setor);
-      //   console.log("  Exemplo - tipo:", listaProcessos[0].tipo);
-      //   
-      //   // Lista setores de todos os processos
-      //   const setoresUnicos = [...new Set(listaProcessos.map(p => p.setor || p.tipo))];
-      //   console.log("  Setores encontrados:", setoresUnicos);
-      //   
-      //   const finalizados = listaProcessos.filter(p => p.status === "concluido");
-      //   const ativos = listaProcessos.length - finalizados.length;
-      //   console.log(`📊 Total: ${listaProcessos.length} | Ativos: ${ativos} | Finalizados: ${finalizados.length}`);
-      //   
-      //   // Debug detalhado de processos finalizados
-      //   if (finalizados.length > 0) {
-      //     console.log("✅ Processos finalizados carregados:");
-      //     finalizados.forEach(p => {
-      //       console.log(`  - ${p.numero}: status="${p.status}"`);
-      //     });
-      //   }
-      // }
       
             setProcessos(listaProcessos);
             setErro(null);
@@ -585,7 +553,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
       const novoProcessoLimpo = limparCamposUndefined(novoProcesso);
       const novoDocRef = await addDoc(processosRef, novoProcessoLimpo);
       return novoDocRef.id;
-      // console.log("✅ Processo criado com sucesso para", currentUser.email);
     } catch (err: unknown) {
       console.error("❌ Erro ao criar processo:", err);
       registrarErro("useProcessos.criar", err, { dados });
@@ -621,7 +588,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
       if (Object.keys(dadosLimpos).length === 0) return;
 
       await updateDoc(processoRef, dadosLimpos);
-      // console.log("✅ Processo atualizado com sucesso");
     } catch (err: unknown) {
       console.error("❌ Erro ao atualizar processo:", err);
       registrarErro("useProcessos.atualizar", err, { id, dados });
@@ -645,8 +611,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
       const processoRef = doc(db, "processos", id);
       batch.delete(processoRef);
       await batch.commit();
-      
-      // console.log(`✅ Processo ${id} e todos os dados relacionados foram excluídos permanentemente`);
     } catch (err: unknown) {
       console.error("❌ Erro ao remover processo:", err);
       registrarErro("useProcessos.remover", err, { id });
@@ -658,7 +622,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
   const moverStatus = async (id: string, novoStatus: StatusProcesso) => {
     try {
       await atualizar(id, { status: novoStatus });
-      // console.log(`✅ Processo movido para: ${novoStatus}`);
     } catch (err: unknown) {
       console.error("❌ Erro ao mover processo:", err);
       throw err;
@@ -740,8 +703,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
               texto: msgSistema,
               timestamp: new Date().toISOString(),
             });
-
-            console.log(`🤖 Vigia: Processo ${p.numero} resgatado automaticamente!`);
           } catch (error) {
             console.error("Erro no Robô Vigia ao tentar resgatar processo:", error);
           }

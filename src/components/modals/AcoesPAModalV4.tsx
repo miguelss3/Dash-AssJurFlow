@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addDoc, collection, doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { formatarData } from "@/lib/prazo";
+import { dataCivilAtual, formatarData } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -135,7 +135,7 @@ export function AcoesPAModalV4({
         // --- ADIÇÃO: AUTO-PREENCHIMENTO DA DATA DE CIENTE ---
         // Se o processo estiver aguardando entrega, preenche com hoje.
         if (sit === "AGUARDANDO_ENTREGA") {
-          setDataCiente(new Date().toISOString().split('T')[0]);
+          setDataCiente(dataCivilAtual());
         }
         // ----------------------------------------------------
       } catch (error) {

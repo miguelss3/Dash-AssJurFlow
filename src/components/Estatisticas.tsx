@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -300,14 +300,6 @@ export function Estatisticas({ processos, loadingProcessos = false, statsServido
   const placeholder = (
     <Loader2 className="inline-block h-[0.7em] w-[0.7em] animate-spin opacity-60 align-middle" />
   );
-
-  // AUDITORIA PROFUNDA DE IDs
-  useEffect(() => {
-    console.group("Auditoria de Processos - Estatísticas");
-    console.log("Total recebido:", processos.length);
-    console.log("IDs dos processos contados:", processos.map(p => p.numero));
-    console.groupEnd();
-  }, [processos]);
 
   return (
     <div className="space-y-5">

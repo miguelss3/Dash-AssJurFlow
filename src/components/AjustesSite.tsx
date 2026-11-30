@@ -3,6 +3,7 @@ import { Settings2, Save, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { dataCivilAtual } from "@/lib/prazo";
 
 // Elementos canônicos de controle do dnd-kit na raiz
 import { DndContext, DragOverlay, closestCenter, useSensor, useSensors, PointerSensor, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
@@ -231,7 +232,7 @@ export function AjustesSite({ settings, loading = false, onSave, somenteOperacio
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `backup_processos_${new Date().toISOString().split("T")}.json`;
+      link.download = `backup_processos_${dataCivilAtual()}.json`;
       link.click();
       URL.revokeObjectURL(url);
       toast.success("Backup local gerado com sucesso!");
