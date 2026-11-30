@@ -801,7 +801,17 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
             <div className="space-y-3 p-4 border rounded-lg bg-amber-50 border-amber-200">
               <div className="flex items-center justify-between">
                 <h4 className="font-semibold text-sm text-amber-900">Prorrogações (editar início e fim)</h4>
-                <Button type="button" variant="outline" className="border-amber-300 text-amber-800" onClick={adicionarProrrogacaoEditavel}>+ Nova prorrogação</Button>
+                {/* V9.31 — IPM só tem direito a 1 prorrogação regulamentar (a
+                    do Cmt, com publicação, 20 dias) — uma 2ª só é possível
+                    via diligências complementares (fluxo/portaria à parte),
+                    não por aqui. */}
+                {tipoPA === "IPM" && prorrogacoesEditaveis.length >= 1 ? (
+                  <span className="text-[11px] text-amber-800 italic text-right max-w-[220px]">
+                    IPM só tem direito a 1 prorrogação (Cmt). Diligências complementares seguem à parte.
+                  </span>
+                ) : (
+                  <Button type="button" variant="outline" className="border-amber-300 text-amber-800" onClick={adicionarProrrogacaoEditavel}>+ Nova prorrogação</Button>
+                )}
               </div>
 
               {prorrogacoesEditaveis.length === 0 ? (

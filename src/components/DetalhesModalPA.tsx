@@ -620,15 +620,24 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
                       </div>
                     </div>
                   ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={adicionarProrrogacaoEdit}
-                    className="w-full text-xs h-8 border-dashed border-slate-300 text-slate-500 hover:text-slate-800"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> Adicionar Prorrogação
-                  </Button>
+                  {/* V9.31 — IPM só tem direito a 1 prorrogação regulamentar
+                      (a do Cmt, com publicação, 20 dias) — uma 2ª só é
+                      possível via diligências complementares, à parte. */}
+                  {processo.tipoPA === "IPM" && prorrogacoesEdit.length >= 1 ? (
+                    <p className="text-[11px] text-amber-700 italic text-center">
+                      IPM só tem direito a 1 prorrogação (Cmt). Diligências complementares seguem à parte.
+                    </p>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={adicionarProrrogacaoEdit}
+                      className="w-full text-xs h-8 border-dashed border-slate-300 text-slate-500 hover:text-slate-800"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" /> Adicionar Prorrogação
+                    </Button>
+                  )}
                 </div>
               ) : prorrogacoesPA.length === 0 ? (
                 <div className="p-3 border border-dashed border-slate-200 rounded-lg text-center text-xs text-slate-400 italic">
