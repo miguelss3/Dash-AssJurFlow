@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getFirestore } from "firebase/firestore";
 import { getAuth, setPersistence, browserSessionPersistence } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
@@ -19,18 +19,19 @@ const app = initializeApp(firebaseConfig);
 
 // App Check: atesta que as chamadas ao Firestore/Functions vêm de uma
 // instância legítima deste app (não de uma cópia do bundle rodando em outro
-// domínio). Só ativa se a chave do reCAPTCHA v3 estiver configurada — sem
-// ela, a app continua funcionando normalmente, só sem essa camada extra.
-// Setup necessário (uma vez, no Firebase Console): Project Settings → App
-// Check → registrar o app Web com reCAPTCHA v3 → copiar a Site Key para
-// VITE_RECAPTCHA_SITE_KEY no .env. Em localhost, o App Check bloqueia por
-// padrão — gere um debug token com `npx firebase appcheck:debugtokens:create`
-// e defina `self.FIREBASE_APPCHECK_DEBUG_TOKEN = true` no console do
-// navegador durante o desenvolvimento.
+// domínio). Só ativa se a chave do reCAPTCHA Enterprise (Fraud Defense)
+// estiver configurada — sem ela, a app continua funcionando normalmente, só
+// sem essa camada extra. Setup necessário (uma vez): Google Cloud Console →
+// Fraud Defense → Chaves → criar chave (tipo Site, sem desafio de caixa de
+// seleção) → copiar a Site Key para VITE_RECAPTCHA_SITE_KEY no .env. Em
+// localhost, o App Check bloqueia por padrão — gere um debug token com
+// `npx firebase appcheck:debugtokens:create` e defina
+// `self.FIREBASE_APPCHECK_DEBUG_TOKEN = true` no console do navegador
+// durante o desenvolvimento.
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
 if (recaptchaSiteKey) {
   initializeAppCheck(app, {
-    provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
     isTokenAutoRefreshEnabled: true,
   });
 }
