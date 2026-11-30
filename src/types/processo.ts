@@ -218,8 +218,15 @@ export interface Processo {
   // V9.z — IPM, estado AGUARDANDO_MPM: qual das 3 manifestações o MPM deu.
   // "denuncia" exige numeroProcessoPenalMPM; "diligencia_complementar" volta
   // o processo ao Encarregado (ver COM_ENCARREGADO/dataInicioPrazo/prazoFatal).
-  manifestacaoMPM?: "arquivamento" | "denuncia" | "diligencia_complementar";
+  manifestacaoMPM?: "arquivamento" | "denuncia" | "diligencia_complementar" | "outras";
   numeroProcessoPenalMPM?: string;
+  // V9.z — Texto livre quando manifestacaoMPM === "outras" (ex.: declínio de
+  // competência).
+  observacaoManifestacaoMPM?: string;
+  // V9.z — IPM, 2ª prorrogação em diante: pedido pendente de manifestação do
+  // MPM (sem documento do Comandante). O processo continua COM_ENCARREGADO,
+  // só fica sem prazo corrente até essa flag ser resolvida.
+  prorrogacaoPendenteMPM?: boolean;
   // V5.0 — Máquina de estados exclusiva dos Conselhos.
   situacaoFluxoConselho?: SituacaoFluxoConselho;
   numeroMemoriaAth?: string;

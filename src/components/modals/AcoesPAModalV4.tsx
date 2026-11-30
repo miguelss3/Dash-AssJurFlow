@@ -134,6 +134,19 @@ export function AcoesPAModalV4({
   const [numeroProcessoPenal, setNumeroProcessoPenal] = useState<string>("");
   const [isPedindoDiligenciaMPM, setIsPedindoDiligenciaMPM] = useState<boolean>(false);
   const [dataInicioDiligenciaMPM, setDataInicioDiligenciaMPM] = useState<string>("");
+  // V9.z — "Outras" manifestações do MPM (ex.: declínio de competência):
+  // texto livre, finaliza o processo igual ao Arquivamento.
+  const [isRegistrandoOutraManifestacao, setIsRegistrandoOutraManifestacao] = useState<boolean>(false);
+  const [textoOutraManifestacao, setTextoOutraManifestacao] = useState<string>("");
+
+  // V9.z — IPM: a 1ª prorrogação é decisão interna do Comandante (documento
+  // tradicional). Da 2ª em diante, depende de manifestação do MPM — sem
+  // número de documento nenhum nesse momento; só quando o MPM se manifestar
+  // é que o assessor registra a data de início da nova prorrogação.
+  const [prorrogacoesCount, setProrrogacoesCount] = useState<number>(0);
+  const [prorrogacaoPendenteMPM, setProrrogacaoPendenteMPM] = useState<boolean>(false);
+  const [isResolvendoProrrogacaoMPM, setIsResolvendoProrrogacaoMPM] = useState<boolean>(false);
+  const [dataInicioProrrogacaoMPM, setDataInicioProrrogacaoMPM] = useState<string>("");
 
   // ---------------- Carga ----------------
   useEffect(() => {
@@ -155,6 +168,8 @@ export function AcoesPAModalV4({
             ? "diligencia_complementar"
             : "definitiva",
         );
+        setProrrogacoesCount(Array.isArray(data?.prorrogacoes) ? (data.prorrogacoes as unknown[]).length : 0);
+        setProrrogacaoPendenteMPM(data?.prorrogacaoPendenteMPM === true);
 
         // --- ADIÇÃO: AUTO-PREENCHIMENTO DA DATA DE CIENTE ---
         // Se o processo estiver aguardando entrega, preenche com hoje.
@@ -290,6 +305,79 @@ export function AcoesPAModalV4({
     } catch (error) {
       console.error("Erro ao solicitar prorrogação:", error);
       toast.error("Não foi possível registrar a prorrogação.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  // V9.z — IPM, 2ª prorrogação em diante: não tem documento do Comandante —
+  // depende do MPM se manifestar. Marca a pendência e zera o prazo corrente
+  // (fica sem prazo até a manifestação chegar, igual ao AGUARDANDO_MPM
+  // pós-Solução, mas sem sair de COM_ENCARREGADO).
+  const solicitarProrrogacaoViaMPM = async () => {
+    if (!window.confirm(
+      "A partir da 2ª prorrogação, o IPM depende de manifestação do MPM — não há documento do "
+      + "Comandante nesse pedido. O processo fica sem prazo corrente até o MPM se manifestar. Confirmar?",
+    )) {
+      return;
+    }
+    await avancarFluxo(
+      "COM_ENCARREGADO",
+      {
+        prorrogacaoPendenteMPM: true,
+        prazoFatal: null,
+        finalPrazo: null,
+        prazoFatalOverride: null,
+      },
+      "Prorrogação solicitada ao MPM — aguardando manifestação (sem prazo corrente).",
+    );
+  };
+
+  // V9.z — Quando o MPM se manifesta: o assessor só registra a data de
+  // início (nenhum documento) — a data final e o registro na lista de
+  // prorrogações são automáticos, iguais à 1ª prorrogação.
+  const resolverProrrogacaoMPM = async () => {
+    if (!processoId || !dataInicioProrrogacaoMPM) {
+      toast.error("Informe a data de início.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const snap = await getDoc(doc(db, "processos", processoId));
+      const dadosAtuais = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
+      const prorrogacoesAtuais = Array.isArray(dadosAtuais.prorrogacoes)
+        ? (dadosAtuais.prorrogacoes as Array<Record<string, unknown>>)
+        : [];
+
+      const { diasProrrogacao } = obterRegraPrazoPA(tipoPA, siteSettings);
+      const novoFim = somarDiasISO(dataInicioProrrogacaoMPM, diasProrrogacao);
+
+      const novaProrrogacao = {
+        doc: "Manifestação do MPM",
+        dias: diasProrrogacao,
+        inicio: dataInicioProrrogacaoMPM,
+        fim: novoFim,
+        em: dataCivilAtual(),
+        por: autorMilitar,
+      };
+
+      await avancarFluxo(
+        "COM_ENCARREGADO",
+        {
+          prorrogacaoPendenteMPM: false,
+          prorrogacoes: [...prorrogacoesAtuais, novaProrrogacao],
+          prazoFatal: novoFim,
+          finalPrazo: novoFim,
+          prazoFatalOverride: novoFim,
+        },
+        `MPM se manifestou. Prorrogação iniciada em ${formatarData(dataInicioProrrogacaoMPM)}, `
+        + `novo prazo: ${formatarData(novoFim)} (+${diasProrrogacao} dias).`,
+      );
+      setIsResolvendoProrrogacaoMPM(false);
+      setDataInicioProrrogacaoMPM("");
+    } catch (error) {
+      console.error("Erro ao resolver prorrogação via MPM:", error);
+      toast.error("Não foi possível registrar a manifestação do MPM.");
     } finally {
       setSalvando(false);
     }
@@ -541,6 +629,66 @@ export function AcoesPAModalV4({
                   </button>
                 </div>
               </div>
+            ) : prorrogacaoPendenteMPM ? (
+              isResolvendoProrrogacaoMPM ? (
+                <div className="space-y-3 rounded-lg border border-sky-300 bg-sky-50 p-4 mt-4">
+                  <h5 className="text-sm font-semibold text-sky-900">Manifestação do MPM</h5>
+                  <div>
+                    <Label className="text-sky-800">Data de Início da Prorrogação</Label>
+                    <Input
+                      type="date"
+                      value={dataInicioProrrogacaoMPM}
+                      onChange={(e) => setDataInicioProrrogacaoMPM(e.target.value)}
+                      className="border-sky-200"
+                    />
+                    <p className="text-[11px] text-sky-700 mt-1">
+                      {(() => {
+                        const dias = obterRegraPrazoPA(tipoPA, siteSettings).diasProrrogacao;
+                        return dataInicioProrrogacaoMPM
+                          ? `Data final: ${formatarData(somarDiasISO(dataInicioProrrogacaoMPM, dias))} (+${dias} dias, automático)`
+                          : `Data final calculada automaticamente (+${dias} dias a partir da data inicial)`;
+                      })()}
+                    </p>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      type="button"
+                      disabled={salvando || !dataInicioProrrogacaoMPM}
+                      className={PRIMARY_BTN}
+                      onClick={() => void resolverProrrogacaoMPM()}
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      className={SECONDARY_BTN}
+                      disabled={salvando}
+                      onClick={() => setIsResolvendoProrrogacaoMPM(false)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-lg border border-sky-300 bg-sky-50 p-4 mt-4">
+                  <h5 className="text-sm font-semibold text-sky-900">Aguardando Manifestação do MPM</h5>
+                  <p className="text-xs text-sky-800">
+                    A partir da 2ª prorrogação, o IPM depende do MPM — sem prazo corrente até ele se
+                    manifestar. Quando isso ocorrer, registre a data de início abaixo.
+                  </p>
+                  <button
+                    type="button"
+                    className={PRIMARY_BTN}
+                    disabled={salvando}
+                    onClick={() => {
+                      setDataInicioProrrogacaoMPM("");
+                      setIsResolvendoProrrogacaoMPM(true);
+                    }}
+                  >
+                    Registrar Manifestação do MPM
+                  </button>
+                </div>
+              )
             ) : (
               <div className="space-y-2">
                 <button
@@ -548,6 +696,13 @@ export function AcoesPAModalV4({
                   className={SECONDARY_BTN}
                   disabled={salvando}
                   onClick={() => {
+                    // V9.z — IPM: a 1ª prorrogação é decisão interna (documento do
+                    // Comandante). Da 2ª em diante, depende do MPM — sem formulário
+                    // nenhum aqui, só confirma e fica aguardando a manifestação.
+                    if (tipoPA === "IPM" && prorrogacoesCount >= 1) {
+                      void solicitarProrrogacaoViaMPM();
+                      return;
+                    }
                     setDocProrrogacao("");
                     setDataDocProrrogacao(dataCivilAtual());
                     setDataInicioProrrogacao("");
@@ -863,10 +1018,7 @@ export function AcoesPAModalV4({
 
         return (
           <div className={FORM_CONTAINER}>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">Aguardando Manifestação do MPM</h4>
-            <p className="text-xs text-slate-600 mb-4">
-              Solução assinada, sem prazo corrente. Registre o que o MPM decidiu.
-            </p>
+            <h4 className="text-sm font-semibold text-slate-800 mb-4">Aguardando Manifestação do MPM</h4>
 
             {isRegistrandoDenuncia ? (
               <div className="space-y-3 rounded-lg border border-indigo-300 bg-indigo-50 p-4">
@@ -964,6 +1116,51 @@ export function AcoesPAModalV4({
                   </button>
                 </div>
               </div>
+            ) : isRegistrandoOutraManifestacao ? (
+              <div className="space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-4">
+                <h5 className="text-sm font-semibold text-slate-900">Outras</h5>
+                <div>
+                  <Label className="text-slate-700">O que o MPM decidiu</Label>
+                  <Textarea
+                    value={textoOutraManifestacao}
+                    onChange={(e) => setTextoOutraManifestacao(e.target.value)}
+                    placeholder="Ex: Declínio de competência para a Justiça Federal."
+                    rows={3}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={salvando || !textoOutraManifestacao.trim()}
+                    className={`${PRIMARY_BTN} flex-1`}
+                    onClick={() => {
+                      const texto = textoOutraManifestacao.trim();
+                      void avancarFluxo(
+                        "FINALIZADO",
+                        {
+                          manifestacaoMPM: "outras",
+                          observacaoManifestacaoMPM: texto,
+                          finalizado: true,
+                          status: "concluido",
+                        },
+                        `MPM: ${texto}. IPM finalizado.`,
+                      );
+                      setIsRegistrandoOutraManifestacao(false);
+                      setTextoOutraManifestacao("");
+                    }}
+                  >
+                    Salvar e Finalizar
+                  </button>
+                  <button
+                    type="button"
+                    className={`${SECONDARY_BTN} flex-1`}
+                    disabled={salvando}
+                    onClick={() => { setIsRegistrandoOutraManifestacao(false); setTextoOutraManifestacao(""); }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="space-y-2">
                 <button
@@ -995,6 +1192,14 @@ export function AcoesPAModalV4({
                   onClick={() => { setDataInicioDiligenciaMPM(""); setIsPedindoDiligenciaMPM(true); }}
                 >
                   Pedido de Diligência Complementar
+                </button>
+                <button
+                  type="button"
+                  className={SECONDARY_BTN}
+                  disabled={salvando}
+                  onClick={() => { setTextoOutraManifestacao(""); setIsRegistrandoOutraManifestacao(true); }}
+                >
+                  Outras
                 </button>
               </div>
             )}

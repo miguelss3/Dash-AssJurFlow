@@ -444,13 +444,19 @@ const CardPAComponent = ({
                 <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-800 bg-amber-50">{badgeExibicaoPA}</Badge>
               )}
               {/* V9.z — Desfecho do MPM (IPM), ao lado da tag "Finalizado". */}
-              {p.status === "concluido" && (p.manifestacaoMPM === "arquivamento" || p.manifestacaoMPM === "denuncia") && (
+              {p.status === "concluido" && p.manifestacaoMPM && p.manifestacaoMPM !== "diligencia_complementar" && (
                 <Badge variant="outline" className="text-[10px] h-5 border-green-300 text-green-800 bg-green-50">
-                  {p.manifestacaoMPM === "denuncia" ? "Denúncia Oferecida" : "Arquivado"}
+                  {p.manifestacaoMPM === "denuncia"
+                    ? "Denúncia Oferecida"
+                    : p.manifestacaoMPM === "outras"
+                      ? (p.observacaoManifestacaoMPM || "Outras")
+                      : "Arquivado"}
                 </Badge>
               )}
-              {/* V9.z — IPM de volta à Mesa do Assessor, sem prazo, aguardando o MPM. */}
-              {sitPA === "AGUARDANDO_MPM" && (
+              {/* V9.z — IPM de volta à Mesa do Assessor, sem prazo, aguardando o MPM
+                  (pós-Solução) — ou, 2ª prorrogação em diante, ainda Com o
+                  Encarregado mas também pendente de manifestação do MPM. */}
+              {(sitPA === "AGUARDANDO_MPM" || p.prorrogacaoPendenteMPM === true) && (
                 <Badge variant="outline" className="text-[10px] h-5 border-sky-300 text-sky-800 bg-sky-50">
                   Aguardando Manifestação do MPM
                 </Badge>

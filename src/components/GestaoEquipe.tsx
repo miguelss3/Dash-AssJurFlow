@@ -439,7 +439,15 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
             <div>
               <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">Setor</label>
               <select value={formData.setor} onChange={(e) => setFormData({ ...formData, setor: e.target.value })} className="w-full border border-input rounded-xl p-2.5 text-sm outline-none bg-background">
-                <option value="Chefe AsseApAssJur">Chefe AsseApAssJur</option>
+                {/* V9.w — Só o dono (Admin Universal) pode designar um novo
+                    Chefe Geral — a trava de verdade é a regra do Firestore;
+                    isso aqui só evita o clique frustrado de quem não pode. */}
+                <option
+                  value="Chefe AsseApAssJur"
+                  disabled={!ehAdminUniversalEfetivo && formData.setor !== "Chefe AsseApAssJur"}
+                >
+                  Chefe AsseApAssJur
+                </option>
                 <option value="DU">DU</option>
                 <option value="PA">PA</option>
               </select>

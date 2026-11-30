@@ -54,6 +54,13 @@ service cloud.firestore {
       );
     }
 
+    // V9.w — Mesmo teste acima, mas sobre um VALOR qualquer (não o perfil do
+    // chamador) — usado para travar quem pode gravar esse valor no campo
+    // `setor` de QUALQUER usuário, inclusive o próprio.
+    function valorIndicaChefeGeral(valor) {
+      return valor == 'CHEFE ASSEAPASSJUR' || valor == 'Chefe AsseApAssJur';
+    }
+
     // V4.3 — Comando da AssJur: o Admin Universal pode delegar temporariamente
     // seus poderes de chefia a outro militar (ex.: durante uma ausência),
     // virando "observador" (mantém toda a leitura, perde toda a escrita)
@@ -221,7 +228,11 @@ service cloud.firestore {
           isAdminUniversal() || souDelegadoAtivoComoDono() ||
           request.resource.data.email != 'miguelss3@yahoo.com.br'
         ) &&
-        (request.resource.data.isAdminUniversal != true || isAdminUniversal());
+        (request.resource.data.isAdminUniversal != true || isAdminUniversal()) &&
+        // V9.w — Só o dono (ou quem está com o comando DELE) pode criar uma
+        // conta já nascendo como Chefe Geral — nem o próprio Chefe Geral
+        // atual, nem um delegado dele, consegue criar um segundo.
+        (!valorIndicaChefeGeral(request.resource.data.setor) || isAdminUniversal() || souDelegadoAtivoComoDono());
 
       allow update: if isSignedIn() &&
         !souDelegadorEmObservacao() &&
@@ -230,7 +241,17 @@ service cloud.firestore {
           isAdminUniversal() || souDelegadoAtivoComoDono() ||
           resource.data.email != 'miguelss3@yahoo.com.br'
         ) &&
-        (request.resource.data.isAdminUniversal != true || isAdminUniversal());
+        (request.resource.data.isAdminUniversal != true || isAdminUniversal()) &&
+        // V9.w — Mesma trava do create: só o dono (ou delegado dele) pode
+        // PROMOVER alguém a Chefe Geral. Continua liberado o próprio Chefe
+        // Geral editar os outros campos do seu já-existente perfil (a
+        // condição só bloqueia quando o setor está REALMENTE mudando para
+        // esse valor, não quando já era e continua sendo).
+        (
+          !valorIndicaChefeGeral(request.resource.data.setor) ||
+          valorIndicaChefeGeral(resource.data.setor) ||
+          isAdminUniversal() || souDelegadoAtivoComoDono()
+        );
 
       allow delete: if isSignedIn() &&
         !souDelegadorEmObservacao() &&
