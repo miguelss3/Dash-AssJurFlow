@@ -382,16 +382,20 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
       const autorIdCadastro = user?.uid || "sistema";
       const autorEmailCadastro = user?.email || null;
 
-      const assuntoFinal = isSindicanciaPA
+      // V9.z — Padronização: assunto e nome do encarregado/presidente sempre
+      // em maiúsculas, igual ao resto do sistema (ex.: "Parte").
+      const assuntoFinal = (isSindicanciaPA
         ? `${assuntoSindicancia.trim()}${especificidadesSindicancia.trim() ? ` - ${especificidadesSindicancia.trim()}` : ""}`
-        : assunto.trim();
+        : assunto.trim()
+      ).toUpperCase();
 
       const primeiraPortariaFormatada = usaPortariaPA(tipoPA)
         ? formatarPortaria(numeroProcesso)
         : numeroProcesso;
 
-      const encarregadoPrimeiro = `${postoEncarregado} ${nomeEncarregado}`.trim() || null;
-      const encarregadoPresidente = `${postoEncarregado} ${nomeEncarregado}`.trim() || null;
+      const nomeEncarregadoPadronizado = nomeEncarregado.trim().toUpperCase();
+      const encarregadoPrimeiro = `${postoEncarregado} ${nomeEncarregadoPadronizado}`.trim() || null;
+      const encarregadoPresidente = `${postoEncarregado} ${nomeEncarregadoPadronizado}`.trim() || null;
       const encarregadoFinal = isConselhoPASelecionado ? encarregadoPresidente : encarregadoPrimeiro;
 
       // Verificação de duplicidade PA: só é duplicidade se portaria, parte e
@@ -487,13 +491,13 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
       }
 
       if (isSindicanciaPA) {
-        dados.assuntoSindicancia = assuntoSindicancia;
-        dados.especificidadesAssunto = especificidadesSindicancia;
+        dados.assuntoSindicancia = assuntoSindicancia.toUpperCase();
+        dados.especificidadesAssunto = especificidadesSindicancia.trim().toUpperCase();
       }
 
       if (isConselhoPASelecionado) {
         dados.presidenteConselhoPosto = postoEncarregado;
-        dados.presidenteConselhoNome = nomeEncarregado.trim();
+        dados.presidenteConselhoNome = nomeEncarregadoPadronizado;
         dados.omPresidenteConselho = omPresidenteConselho.trim();
       }
 

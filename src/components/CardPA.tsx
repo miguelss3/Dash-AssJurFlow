@@ -169,11 +169,18 @@ const CardPAComponent = ({
   // própria "Solução para Assinatura" na coluna de tipo), então não deve
   // mais exibir a tag "Mesa do Assessor" — cai no badgeSituacaoPA padrão,
   // que já retorna "Aguardando Assinatura da Solucao" para esse estado.
+  // V9.z — `sitIP` (situacaoFluxoIP) nunca deveria valer nada num processo
+  // de motor PA (Sindicância/IPM/Conselho) — só serve de fallback para
+  // cards do motor IP (Investigação Preliminar/Outros) nunca migrados. Sem
+  // o `!sitPA` abaixo, um `situacaoFluxoIP` órfão (de um bug/migração
+  // antiga) travava a tag em "Mesa do Assessor" para sempre, mesmo o
+  // processo já estando, de verdade, Com o Encarregado e tal.
   const badgeExibicaoPA =
     sitPA === "FAZENDO_SOLUCAO"
       ? "Fazendo Solução/Parecer"
-      : sitIP === "MESA_ASSESSOR"
-        || sitPA === "FAZENDO_PORTARIA"
+      : sitPA === "FAZENDO_PORTARIA"
+        || sitPA === "AGUARDANDO_MPM"
+        || (!sitPA && sitIP === "MESA_ASSESSOR")
           ? "Mesa do Assessor"
           : badgeSituacaoPA;
 
@@ -435,6 +442,26 @@ const CardPAComponent = ({
                 <Badge variant="outline" className="text-[10px] h-5 border-blue-300 text-blue-700 bg-blue-50">Processo reaberto</Badge>
               ) : (
                 <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-800 bg-amber-50">{badgeExibicaoPA}</Badge>
+              )}
+              {/* V9.z — Desfecho do MPM (IPM), ao lado da tag "Finalizado". */}
+              {p.status === "concluido" && (p.manifestacaoMPM === "arquivamento" || p.manifestacaoMPM === "denuncia") && (
+                <Badge variant="outline" className="text-[10px] h-5 border-green-300 text-green-800 bg-green-50">
+                  {p.manifestacaoMPM === "denuncia" ? "Denúncia Oferecida" : "Arquivado"}
+                </Badge>
+              )}
+              {/* V9.z — IPM de volta à Mesa do Assessor, sem prazo, aguardando o MPM. */}
+              {sitPA === "AGUARDANDO_MPM" && (
+                <Badge variant="outline" className="text-[10px] h-5 border-sky-300 text-sky-800 bg-sky-50">
+                  Aguardando Manifestação do MPM
+                </Badge>
+              )}
+              {/* V9.z — Com o Encarregado por causa de um pedido de Diligência
+                  Complementar (Sindicância: tipoSolucaoPA; IPM: manifestacaoMPM). */}
+              {sitPA === "COM_ENCARREGADO"
+                && (p.manifestacaoMPM === "diligencia_complementar" || p.tipoSolucaoPA === "diligencia_complementar") && (
+                <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-800 bg-amber-50">
+                  Diligência Complementar
+                </Badge>
               )}
               {sitPA === "FAZENDO_SOLUCAO" && p.prazoFatal && (
                 <Badge variant="outline" className="text-[10px] h-5 border-orange-300 text-orange-800 bg-orange-50">

@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { ChevronDown, Settings2, Plus } from "lucide-react";
+import { ChevronDown, Settings2, Plus, CaseUpper } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,9 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { DndContext, DragOverlay, closestCenter } from "@dnd-kit/core";
 import { SortableAssuntoRow, AssuntoDragPreview } from "./SortableItem";
 import type { SiteSettings, PAInProgressColumnSetting, ColumnTabSetting } from "@/types/siteSettings";
+import { collection, doc, getDocs, query, where, writeBatch } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { toast } from "sonner";
 
 interface AjustesPAProps {
   form: SiteSettings;
@@ -66,6 +69,63 @@ export default function AjustesPA(props: AjustesPAProps) {
     handleDragStartPA, handleDragCancelPA, handleDragEndPA, dragAssuntoPAId, dragAssuntoPALabel
   } = props;
 
+  const [padronizando, setPadronizando] = useState(false);
+
+  // V9.z — Migração única: uppercase em encarregado/assunto de TODOS os PA já
+  // cadastrados, para alinhar com o que o Cadastro passa a salvar sozinho daqui
+  // pra frente. Roda no navegador, com a sessão já autenticada do admin — mesma
+  // ideia do "Backup Local" (AjustesSite), só que escrevendo em vez de exportar.
+  const handlePadronizarMaiusculas = async () => {
+    if (!window.confirm(
+      "Isso vai colocar em maiúsculas o Encarregado e o Assunto de TODOS os processos de PA já "
+      + "cadastrados (inclusive Presidente do Conselho). Não dá pra desfazer em massa depois. Continuar?",
+    )) {
+      return;
+    }
+    setPadronizando(true);
+    try {
+      const snap = await getDocs(query(collection(db, "processos"), where("setor", "==", "PA")));
+      const CAMPOS_TEXTO = ["encarregado", "assunto", "assuntoSindicancia", "especificidadesAssunto", "presidenteConselhoNome"] as const;
+
+      const pendentes: { id: string; patch: Record<string, string> }[] = [];
+      snap.forEach((docSnap) => {
+        const dados = docSnap.data() as Record<string, unknown>;
+        const patch: Record<string, string> = {};
+        for (const campo of CAMPOS_TEXTO) {
+          const valor = dados[campo];
+          if (typeof valor === "string" && valor.trim() && valor !== valor.toUpperCase()) {
+            patch[campo] = valor.toUpperCase();
+          }
+        }
+        if (Object.keys(patch).length > 0) {
+          pendentes.push({ id: docSnap.id, patch });
+        }
+      });
+
+      if (pendentes.length === 0) {
+        toast.success("Nenhum processo de PA precisava de ajuste — já estava tudo padronizado.");
+        return;
+      }
+
+      // Lotes de 450 (limite do Firestore é 500 operações por batch).
+      for (let i = 0; i < pendentes.length; i += 450) {
+        const lote = pendentes.slice(i, i + 450);
+        const batch = writeBatch(db);
+        lote.forEach(({ id, patch }) => {
+          batch.update(doc(db, "processos", id), patch);
+        });
+        await batch.commit();
+      }
+
+      toast.success(`${pendentes.length} processo(s) de PA padronizado(s) em maiúsculas.`);
+    } catch (error) {
+      console.error("Erro ao padronizar maiúsculas dos processos PA:", error);
+      toast.error("Não foi possível padronizar os processos. Veja o console para detalhes.");
+    } finally {
+      setPadronizando(false);
+    }
+  };
+
   return (
     <Collapsible open={openPA} onOpenChange={setOpenPA}>
       <div className="rounded-2xl border border-border bg-background/40 p-4">
@@ -79,7 +139,21 @@ export default function AjustesPA(props: AjustesPAProps) {
           <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${openPA ? "rotate-180" : ""}`} />
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-4 space-y-4">
-          
+
+          {/* V9.z — Migração única: padroniza em maiúsculas o que já está
+              cadastrado. Daqui pra frente o próprio Cadastro já salva assim. */}
+          <div className="rounded-xl border border-border bg-muted/20 p-3 flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-700">Padronizar Maiúsculas</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Coloca em maiúsculas o Encarregado e o Assunto de todos os PA já cadastrados (uma vez só).
+              </p>
+            </div>
+            <Button type="button" size="sm" variant="outline" disabled={padronizando} onClick={() => void handlePadronizarMaiusculas()}>
+              <CaseUpper className="h-3.5 w-3.5 mr-1.5" /> {padronizando ? "Padronizando..." : "Padronizar Agora"}
+            </Button>
+          </div>
+
           {/* SEÇÃO ASSUNTOS */}
           <Collapsible open={openPAAssuntos} onOpenChange={setOpenPAAssuntos}>
             <section className="space-y-4">

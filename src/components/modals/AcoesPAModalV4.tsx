@@ -653,7 +653,12 @@ export function AcoesPAModalV4({
                             prazoFatal: novoPrazo,
                             finalPrazo: novoPrazo,
                             prazoFatalOverride: novoPrazo,
-                            tipoSolucaoPA: null,
+                            // V9.z — NÃO zera tipoSolucaoPA aqui: fica
+                            // "diligencia_complementar" enquanto o processo
+                            // estiver de volta Com o Encarregado (CardPA usa
+                            // isso para mostrar a tag "Diligência
+                            // Complementar"). A próxima rodada sobrescreve
+                            // naturalmente ao despachar de novo.
                             status: "andamento",
                           },
                           `Publicação registrada: ${numero}, em ${formatarData(dataAditamento)}. `
