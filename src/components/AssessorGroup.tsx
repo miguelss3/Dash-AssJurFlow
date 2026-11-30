@@ -28,6 +28,14 @@ interface Props {
   onReadProcess?: (processoId: string) => void;
   /** Quando `true`, a coluna usa largura ampliada (450px) em telas ≥sm. */
   isWide?: boolean;
+  /**
+   * V9.z — Quando `true`, a coluna divide o espaço disponível igualmente com
+   * as demais em vez de ter largura fixa em pixels — usado na linha de
+   * colunas fixas (sempre a mesma quantidade) para que todas caibam na tela
+   * em 100% de zoom, independente do monitor. A linha de colunas por
+   * assessor (quantidade variável) continua com largura fixa e rolagem.
+   */
+  larguraFluida?: boolean;
   filtro?: FiltroPrazo;
   busca?: string;
   mapaCoresAssessores?: Record<string, string>;
@@ -59,7 +67,7 @@ interface Props {
   emFeriasAte?: string;
 }
 
-export function AssessorGroup({ responsavel, tipo, processos, processosPortariaAssinada = [], processosAguardandoAssinaturaSolucao = [], processosAtrasados = [], processosConcluidos = [], ehAdmin, onEdit, onDelete, onMove, onReativarProcesso, siteSettings, unreadProcessIds, onReadProcess, isWide = false, filtro, busca, mapaCoresAssessores = {}, vistaAssessor = false, apenasAbaConcluidos = false, ordenarColunaPorNumero = false, emFeriasAte }: Props) {
+export function AssessorGroup({ responsavel, tipo, processos, processosPortariaAssinada = [], processosAguardandoAssinaturaSolucao = [], processosAtrasados = [], processosConcluidos = [], ehAdmin, onEdit, onDelete, onMove, onReativarProcesso, siteSettings, unreadProcessIds, onReadProcess, isWide = false, filtro, busca, mapaCoresAssessores = {}, vistaAssessor = false, apenasAbaConcluidos = false, ordenarColunaPorNumero = false, emFeriasAte, larguraFluida = false }: Props) {
   const [aba, setAba] = useState<"portaria_assinada" | "andamento" | "solucao_parecer" | "atraso" | "assinando_solucao" | "concluidos">(apenasAbaConcluidos ? "concluidos" : "andamento");
   const corColuna = mapaCoresAssessores[(responsavel || "").trim()];
 
@@ -365,7 +373,11 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
     <div
       ref={setNodeRef}
       style={corColuna && !emFeriasAte ? { borderTopColor: corColuna, borderTopWidth: "4px" } : undefined}
-      className={`shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"} snap-start flex flex-col rounded-3xl bg-card border shadow-card overflow-hidden transition-all ${
+      className={`${
+        larguraFluida
+          ? "w-[88vw] sm:flex-1 sm:min-w-[240px]"
+          : `shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"}`
+      } snap-start flex flex-col rounded-3xl bg-card border shadow-card overflow-hidden transition-all ${
         emFeriasAte
           ? "border-amber-400 border-2 bg-amber-50/40"
           : isOver

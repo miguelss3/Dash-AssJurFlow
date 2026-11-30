@@ -600,6 +600,7 @@ export function MesaPA({
                 apenasAbaConcluidos={a.nome === (paColunaLabelPorId.get("outros") || "📄 Outros Processos")}
                 ordenarColunaPorNumero={a.nome !== (paColunaLabelPorId.get("outros") || "📄 Outros Processos")}
                 isWide
+                larguraFluida
                 ehAdmin={ehAdmin}
                 onEdit={onEdit}
                 onDelete={onDelete}
@@ -635,6 +636,7 @@ export function MesaPA({
                 mapaCoresAssessores={mapaCoresAssessores}
                 emFeriasAte={bloqueiosFerias?.[colunaPAAguardandoDistribuicao.nome]}
                 filtro={filtro}
+                larguraFluida
               />
             )}
             {colunasPAAssessores.map((a) => (
@@ -648,6 +650,7 @@ export function MesaPA({
                 processosConcluidos={a.itensAssessorConcluidosTotal}
                 vistaAssessor
                 isWide
+                larguraFluida
                 ehAdmin={ehAdmin}
                 onEdit={onEdit}
                 onDelete={onDelete}

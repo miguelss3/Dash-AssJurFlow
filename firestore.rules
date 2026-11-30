@@ -207,15 +207,32 @@ service cloud.firestore {
       // integrantes — MENOS a conta do próprio dono do site, que continua
       // protegida e só pode ser alterada por ele mesmo (ou por quem está
       // com o comando DELE delegado).
+      // V9.y — Campo `isAdminUniversal` no próprio doc é só um espelho,
+      // legível no cliente, do resultado de isAdminUniversal() — existe para
+      // o app não precisar comparar o e-mail do dono literalmente no bundle
+      // do navegador. Só quem JÁ passa em isAdminUniversal() (o e-mail fixo
+      // abaixo, nunca exposto ao cliente) pode gravar esse campo como true,
+      // em qualquer documento — ninguém consegue se autopromover escrevendo
+      // esse campo na própria conta.
       allow create: if isSignedIn() &&
         !souDelegadorEmObservacao() &&
         (isAdminUniversal() || souDelegadoAtivoComoDono() || ehChefeGeralPerfil() || souDelegadoAtivoComoChefeGeral()) &&
         (
           isAdminUniversal() || souDelegadoAtivoComoDono() ||
           request.resource.data.email != 'miguelss3@yahoo.com.br'
-        );
+        ) &&
+        (request.resource.data.isAdminUniversal != true || isAdminUniversal());
 
-      allow update, delete: if isSignedIn() &&
+      allow update: if isSignedIn() &&
+        !souDelegadorEmObservacao() &&
+        (isAdminUniversal() || souDelegadoAtivoComoDono() || ehChefeGeralPerfil() || souDelegadoAtivoComoChefeGeral()) &&
+        (
+          isAdminUniversal() || souDelegadoAtivoComoDono() ||
+          resource.data.email != 'miguelss3@yahoo.com.br'
+        ) &&
+        (request.resource.data.isAdminUniversal != true || isAdminUniversal());
+
+      allow delete: if isSignedIn() &&
         !souDelegadorEmObservacao() &&
         (isAdminUniversal() || souDelegadoAtivoComoDono() || ehChefeGeralPerfil() || souDelegadoAtivoComoChefeGeral()) &&
         (

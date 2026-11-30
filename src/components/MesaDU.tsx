@@ -469,6 +469,7 @@ export function MesaDU({
                   onReadProcess={onReadProcess}
                   mapaCoresAssessores={mapaCoresAssessores}
                   isWide
+                  larguraFluida
                 />
               ) : (
                 <AssessorGroup
@@ -492,6 +493,7 @@ export function MesaDU({
                   mapaCoresAssessores={mapaCoresAssessores}
                   emFeriasAte={bloqueiosFerias?.[a.nome]}
                   isWide
+                  larguraFluida
                 />
               )
             )}
@@ -519,6 +521,7 @@ export function MesaDU({
                   onReadProcess={onReadProcess}
                   mapaCoresAssessores={mapaCoresAssessores}
                   isWide
+                  larguraFluida
                 />
               ) : (
                 <AssessorGroup
@@ -542,6 +545,7 @@ export function MesaDU({
                   mapaCoresAssessores={mapaCoresAssessores}
                   emFeriasAte={bloqueiosFerias?.[a.nome]}
                   isWide
+                  larguraFluida
                 />
               )
             )}
