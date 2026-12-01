@@ -182,7 +182,10 @@ const CardDUComponent = ({
     }
     try {
       setDesfazendo(true);
-      const textoMovimento = `Última ação desfeita por ${autorMilitar}.`;
+      // Diz qual ação foi desfeita — o "Último Movimento" atual é o texto dela.
+      const acaoDesfeita = String(p.descricao || "").trim();
+      const textoMovimento = `Última ação desfeita por ${autorMilitar}`
+        + `${acaoDesfeita ? ` ("${acaoDesfeita}")` : ""}.`;
       const processoRef = doc(db, "processos", p.id);
       await setDoc(processoRef, {
         ...snapshot,

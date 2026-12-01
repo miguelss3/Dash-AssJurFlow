@@ -285,7 +285,18 @@ const CardPAComponent = ({
     }
     try {
       setDesfazendo(true);
-      const textoMovimento = `Última ação desfeita por ${autorMilitar}.`;
+      // Diz qual ação foi desfeita (o "Último Movimento" atual é o texto
+      // dela) e para qual etapa o processo voltou.
+      const acaoDesfeita = String(p.descricao || "").trim();
+      const etapaAnterior = getBadgeSituacaoPA({
+        situacaoFluxoPA: snapshot.situacaoFluxoPA as string | undefined,
+        situacaoFluxoConselho: snapshot.situacaoFluxoConselho as string | undefined,
+        situacaoFluxoIP: snapshot.situacaoFluxoIP as string | undefined,
+        situacaoFluxoLegado: snapshot.situacaoFluxo as string | undefined,
+        status: (snapshot.faseAtual || snapshot.status) as string | undefined,
+      });
+      const textoMovimento = `Última ação desfeita por ${autorMilitar}`
+        + `${acaoDesfeita ? ` ("${acaoDesfeita}")` : ""}. Processo voltou para: ${etapaAnterior}.`;
       const processoRef = doc(db, "processos", p.id);
       await setDoc(processoRef, {
         ...snapshot,
@@ -934,7 +945,8 @@ const CardPAComponent = ({
                 <p className="font-semibold text-slate-900">Você está prestes a excluir permanentemente:</p>
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm">
                   <p><strong>Número:</strong> {p.numero}</p>
-                  <p><strong>Tipo:</strong> {p.tipoAcao}</p>
+                  <p><strong>Tipo:</strong> {p.tipoPA || "—"}</p>
+                  <p><strong>Assunto:</strong> {p.tipoAcao}</p>
                   <p><strong>Parte:</strong> {p.cliente}</p>
                   <p><strong>Responsável:</strong> {p.responsavel}</p>
                 </div>

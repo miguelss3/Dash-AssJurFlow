@@ -18,6 +18,7 @@ import {
   dataCivilAtual,
   diasProrrogacaoPA,
   fimProrrogacaoPA,
+  formatarData,
   inicioProrrogacaoPA,
   validarProrrogacoesPA,
 } from "@/lib/prazo";
@@ -84,6 +85,47 @@ const toDataCivil = (valor: string): string => {
   const texto = (valor || "").trim();
   const prefixo = texto.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
   return prefixo || "";
+};
+
+// Campos listados no histórico quando o processo é editado.
+const CAMPOS_HISTORICO_EDICAO: Array<{ campo: string; rotulo: string; tipo?: "data" | "semValor" }> = [
+  { campo: "tipoPA", rotulo: "Tipo" },
+  { campo: "numeroProcesso", rotulo: "Número" },
+  { campo: "parte", rotulo: "Parte" },
+  { campo: "assunto", rotulo: "Assunto" },
+  { campo: "encarregado", rotulo: "Encarregado/Presidente" },
+  { campo: "omPresidenteConselho", rotulo: "OM do Presidente" },
+  { campo: "dataEntrada", rotulo: "Data de Entrada", tipo: "data" },
+  { campo: "dataInicioPrazo", rotulo: "Início do Prazo", tipo: "data" },
+  { campo: "prazoFatal", rotulo: "Prazo Fatal", tipo: "data" },
+  // Texto rico/lista: só avisa que mudou, sem repetir o conteúdo no chat.
+  { campo: "observacoes", rotulo: "Observações", tipo: "semValor" },
+  { campo: "prorrogacoes", rotulo: "Prorrogações", tipo: "semValor" },
+];
+
+const descreverAlteracoesCadastroPA = (
+  antes: Record<string, unknown>,
+  depois: Record<string, unknown>,
+): string[] => {
+  const texto = (valor: unknown, tipo?: "data" | "semValor"): string => {
+    if (tipo === "data") return valor ? formatarData(valor) : "—";
+    if (tipo === "semValor") {
+      if (Array.isArray(valor)) {
+        return JSON.stringify(valor.map((p) => [p?.doc ?? "", p?.inicio ?? "", p?.fim ?? "", p?.dias ?? ""]));
+      }
+      return String(valor ?? "").trim();
+    }
+    return String(valor ?? "").trim() || "—";
+  };
+
+  return CAMPOS_HISTORICO_EDICAO
+    .filter(({ campo }) => campo in depois)
+    .flatMap(({ campo, rotulo, tipo }) => {
+      const de = texto(antes[campo], tipo);
+      const para = texto(depois[campo], tipo);
+      if (de === para) return [];
+      return tipo === "semValor" ? [`${rotulo} alteradas`] : [`${rotulo}: ${de} → ${para}`];
+    });
 };
 
 const isConselhoPA = (tipo: string) => tipo === "Conselho de Disciplina" || tipo === "Conselho de Justificação";
@@ -297,16 +339,17 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
       return;
     }
 
+    // Validação na mesma ordem em que os campos aparecem no formulário.
+    if (!tipoPA) {
+      toast.error("Selecione o tipo de procedimento do PA.");
+      return;
+    }
     if (!numeroProcesso.trim()) {
       toast.error("Informe o número do processo.");
       return;
     }
     if (!parte.trim()) {
       toast.error("Informe a parte.");
-      return;
-    }
-    if (!tipoPA) {
-      toast.error("Selecione o tipo de procedimento do PA.");
       return;
     }
 
@@ -339,6 +382,10 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
     }
     if (isConselhoPASelecionado && !omPresidenteConselho.trim()) {
       toast.error("Informe a OM do Presidente do Conselho.");
+      return;
+    }
+    if (!dataEntrada) {
+      toast.error("Informe a data de entrada.");
       return;
     }
 
@@ -574,7 +621,16 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
 
       if (processo?.id) {
         const processoRef = doc(db, "processos", processo.id);
-        const msgAtualizacao = "Dados do processo atualizados.";
+        // O histórico diz o que mudou (antes → depois), comparando com o
+        // documento como está gravado agora.
+        const snapAntes = await getDoc(processoRef);
+        const alteracoes = descreverAlteracoesCadastroPA(
+          (snapAntes.exists() ? snapAntes.data() : {}) as Record<string, unknown>,
+          dados,
+        );
+        const msgAtualizacao = alteracoes.length > 0
+          ? `Dados do processo atualizados — ${alteracoes.join(" | ")}.`
+          : "Processo salvo sem alteração nos dados.";
 
         const {
           criadoEm: _,
@@ -722,12 +778,12 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano</Label>
+              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
               <Input id="numeroProcesso" value={numeroProcesso} onChange={(e) => setNumeroProcesso(e.target.value)} placeholder="Ex: Portaria Nr 12/2026" />
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado</Label>
+              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
               <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
             </div>
           </div>
