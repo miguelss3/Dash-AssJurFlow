@@ -371,6 +371,17 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 || tipoPANorm === "outros"
                 || tipoPANorm === "requerimento administrativo";
 
+              // V9.z — Mesmo problema do ehIPouOutrosPA acima, mas para
+              // IPM/Sindicância/Conselho: enquanto a Portaria ainda está
+              // sendo elaborada (ainda não distribuída a nenhum assessor),
+              // cair no fallback "criado/atualizado por" abaixo faz o
+              // processo virar uma coluna já "distribuída" para quem só
+              // cadastrou a portaria, pulando "Aguardando Distribuição"
+              // mesmo sem nenhuma distribuição real ter ocorrido.
+              const aindaNaoDistribuidoPA =
+                procData.situacaoFluxoPA === "FAZENDO_PORTARIA"
+                || procData.situacaoFluxoConselho === "FAZENDO_PORTARIA";
+
               const processoMapeado: Processo = {
                 id: procData.id,
                 numero: procData.numeroProcesso || procData.numero || "S/N",
@@ -378,7 +389,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 vara: procData.vara || "N/A",
                 parteContraria: procData.parteContraria || "N/A",
                 tipoAcao: procData.assunto || procData.tipoAcao || "Sem assunto",
-                responsavel: procData.responsavel || responsavelLegado || (setorCanonico === "PA" && !ehIPouOutrosPA ? (procData.criadoPorNome || procData.atualizadoPorNome || "") : ""),
+                responsavel: procData.responsavel || responsavelLegado || (setorCanonico === "PA" && !ehIPouOutrosPA && !aindaNaoDistribuidoPA ? (procData.criadoPorNome || procData.atualizadoPorNome || "") : ""),
                 prazo: procData.prazoInternoDU || procData.prazo || procData.pedidoSubsidios?.dataPrazo || procData.pedidoSubsidios?.prazoResposta,
                 prazoFatal: prazoFatalProcesso,
                 descricao: descricaoUltimoMovimento,

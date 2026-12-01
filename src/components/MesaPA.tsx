@@ -307,6 +307,25 @@ export function MesaPA({
       return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
     }
 
+    // V9.z — Conselho, depois de "Receber Autos Concluídos" (COM_CONSELHO →
+    // TRIAGEM_AUTOS): a deliberação com prazo de 30 dias já terminou — dali em
+    // diante é papelada interna do assessor (triagem de recurso, resposta a
+    // recurso, decisão da autoridade, envio à ATH), sem nenhum prazo
+    // regulamentar correndo. Só que `prazoFatal`/`finalPrazo` continuam com o
+    // valor antigo da fase COM_CONSELHO (nenhuma transição daqui em diante os
+    // limpa) — sem este corte, essas fases apareciam na coluna de tipo como
+    // "Em Atraso" usando um prazo que não tem mais nada a ver com a etapa
+    // atual. Mesmo tratamento de FAZENDO_SOLUCAO (PA): sai inteiramente da
+    // coluna de tipo, fica só na Mesa do Assessor.
+    if (
+      situacaoConselho === "TRIAGEM_AUTOS"
+      || situacaoConselho === "FAZENDO_RESPOSTA_RECURSO"
+      || situacaoConselho === "DECISAO_AUTORIDADE"
+      || situacaoConselho === "ENVIO_ATH"
+    ) {
+      return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
+    }
+
     // 4. Se chegou aqui, está na mão do Encarregado (Em Andamento Real) —
     // ou, para tipos sem coluna fixa (Investigação Preliminar/Outros), na
     // mesa do assessor/Aguardando Distribuição. O atraso é calculado pelo

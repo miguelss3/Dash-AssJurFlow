@@ -260,7 +260,15 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
         sitPA === "ASSINANDO_SOLUCAO" ||
         // V9.z — IPM aguardando manifestação do MPM: mesma região (Mesa do
         // Assessor), sem prazo — não pode ser inferido como "com encarregado".
-        sitPA === "AGUARDANDO_MPM";
+        sitPA === "AGUARDANDO_MPM" ||
+        // V9.z — Conselho pós-deliberação (ver MesaPA.tsx): `dataInicioPrazo`
+        // continua preenchido (da fase COM_CONSELHO), então sem este corte o
+        // fallback abaixo (isComEncarregadoInferido) classificaria essas
+        // fases como "com encarregado" e tiraria o card da Mesa do Assessor.
+        sitConselho === "TRIAGEM_AUTOS" ||
+        sitConselho === "FAZENDO_RESPOSTA_RECURSO" ||
+        sitConselho === "DECISAO_AUTORIDADE" ||
+        sitConselho === "ENVIO_ATH";
 
       // V9.30 — mesmo cuidado de MesaPA.tsx: `situacaoFluxo` é campo legado,
       // nunca atualizado pelas transições novas. Só confia nele quando não
@@ -300,7 +308,23 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
   const isFaseSolucaoPA = (processo: Processo) =>
     normalizarSituacao(processo.situacaoFluxoPA) === "FAZENDO_SOLUCAO";
 
+  // V9.z — Conselho pós-deliberação (Triagem/Resposta a Recurso/Decisão da
+  // Autoridade/Envio à ATH): `prazoFatal`/`finalPrazo` ainda guardam o prazo
+  // de 30 dias da fase COM_CONSELHO (nenhuma transição daqui em diante os
+  // limpa) — sem este corte, o card aparecia na aba "Atrasado" da própria
+  // Mesa do Assessor usando um prazo que não existe mais nessa etapa.
+  const semPrazoRealConselho = (processo: Processo) => {
+    const sitConselho = normalizarSituacao(processo.situacaoFluxoConselho);
+    return (
+      sitConselho === "TRIAGEM_AUTOS"
+      || sitConselho === "FAZENDO_RESPOSTA_RECURSO"
+      || sitConselho === "DECISAO_AUTORIDADE"
+      || sitConselho === "ENVIO_ATH"
+    );
+  };
+
   const isProcessoAtrasadoPA = (processo: Processo) => {
+    if (semPrazoRealConselho(processo)) return false;
     const prazoBase = processo.prazoFatal || processo.finalPrazo;
     return !!prazoBase && diasRestantes(prazoBase) < 0;
   };

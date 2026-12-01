@@ -1131,6 +1131,13 @@ function Index() {
         toast.error("Informe o novo prazo fatal.");
         return;
       }
+      // V9.z — Validação também do lado do servidor/handler (além da do
+      // CardPA/CardDU): reabrir com um prazo que já está no passado deixa o
+      // processo "vencido" desde o primeiro segundo.
+      if (novoPrazoFatal < dataCivilAtual()) {
+        toast.error("O novo prazo fatal não pode estar no passado.");
+        return;
+      }
 
       const mensagens: string[] = ["Processo reaberto."];
       if (motivo) mensagens.push(`Motivo: ${motivo}.`);
@@ -1173,6 +1180,31 @@ function Index() {
         if (setor === "DU") {
           patch.prazoFatalDU = novoPrazoFatal;
         }
+      }
+
+      if (setor === "PA") {
+        // V9.z — Reabertura precisa também voltar o motor de fluxo (PA
+        // padrão/Conselho/IP) para um estado ativo. Sem isto, o campo
+        // situacaoFluxo* continuava "FINALIZADO" mesmo com
+        // finalizado:false/status:"andamento" — o botão "Ação" lia esse
+        // campo puro (sem heurística de fallback) e mostrava "Processo
+        // encerrado", sem nenhuma opção, mesmo já reaberto.
+        if (processo.situacaoFluxoConselho === "FINALIZADO") {
+          patch.situacaoFluxoConselho = "COM_CONSELHO";
+        } else if (processo.situacaoFluxoIP === "FINALIZADO") {
+          patch.situacaoFluxoIP = "MESA_ASSESSOR";
+        } else if (processo.situacaoFluxoPA === "FINALIZADO") {
+          patch.situacaoFluxoPA = "COM_ENCARREGADO";
+        }
+
+        // V9.z — `prazoFatalOverride` tem precedência sobre `prazoFatal` em
+        // useProcessos.ts. Sem atualizá-lo aqui, o override antigo (gravado
+        // na última transição de fluxo, antes de finalizar) continuava
+        // valendo, e o novo prazo digitado na reabertura era ignorado — o
+        // card continuava mostrando o prazo antigo (já vencido).
+        patch.finalPrazo = novoPrazoFatal;
+        patch.prazoFatalOverride = novoPrazoFatal;
+        patch.dataInicioPrazo = new Date().toISOString().slice(0, 10);
       }
 
       if (setor === "DU") {

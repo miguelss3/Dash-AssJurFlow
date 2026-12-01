@@ -323,6 +323,14 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
     const isSindicanciaPA = tipoPA === "Sindicância";
     const isConselhoPASelecionado = isConselhoPA(tipoPA);
 
+    // V9.z — Campo "Assunto *" tinha o asterisco mas não era validado: salvar
+    // vazio gravava um assunto vazio, que useProcessos.ts então exibia com o
+    // texto genérico "Sem assunto" em todo lugar (card, detalhes, buscas).
+    if (!isSindicanciaPA && !assunto.trim()) {
+      toast.error("Informe o assunto do processo.");
+      return;
+    }
+
     if (isSindicanciaPA && !assuntoSindicancia) {
       toast.error("Selecione o assunto da Sindicância.");
       return;
@@ -415,6 +423,11 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
         const encarregadoNormalizado = (encarregadoFinal || "").trim().toLowerCase();
 
         let isDuplicate = false;
+        // V9.z — Mesma portaria com parte/encarregado diferentes continua
+        // permitida (motivo no comentário acima), mas não pode passar
+        // batido sem nenhum aviso — fica fácil digitar o mesmo número por
+        // engano achando que é um PA novo. Alerta, sem bloquear o cadastro.
+        let existeMesmaPortariaOutroProcesso = false;
         querySnapshot.forEach((docSnap) => {
           if (processo?.id && docSnap.id === processo.id) return;
 
@@ -424,8 +437,14 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
 
           if (outraParte === parteNormalizada && outroEncarregado === encarregadoNormalizado) {
             isDuplicate = true;
+          } else {
+            existeMesmaPortariaOutroProcesso = true;
           }
         });
+
+        if (!isDuplicate && existeMesmaPortariaOutroProcesso) {
+          toast.warning(`Atenção: já existe outro processo cadastrado com a portaria ${primeiraPortariaFormatada.trim()} (parte/responsável diferentes). Confira se o número está correto.`);
+        }
 
         if (isDuplicate) {
           toast.error(`Já existe um processo cadastrado com a portaria ${primeiraPortariaFormatada.trim()}, mesma parte e mesmo responsável.`);

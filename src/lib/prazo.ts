@@ -317,8 +317,16 @@ function normalizarDataPrazoPA(valor: string | undefined | null): string | undef
 
   const texto = String(valor).trim();
   if (!texto) return undefined;
-  const prefixoData = texto.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  if (prefixoData) return prefixoData;
+  // V9.z — Ancorado com "$": só pega o atalho direto quando a string é
+  // EXATAMENTE uma data civil "YYYY-MM-DD" (sem componente de hora), onde
+  // não há nenhuma conversão de fuso a fazer. Sem o "$", esse regex também
+  // "casava" o prefixo de qualquer timestamp completo (ex.: Timestamp do
+  // Firestore serializado como "2026-12-01T00:49:00.000Z") e devolvia a
+  // data em UTC — que pode estar um dia à frente da data civil local em
+  // fusos negativos (ex.: 30/11 20h49 em Manaus = 01/12 00h49 UTC). Isso
+  // fazia "Finalizado em"/"Registro" mostrarem o dia seguinte ao real.
+  const apenasData = texto.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
+  if (apenasData) return apenasData;
 
   try {
     const data = parseISO(texto);

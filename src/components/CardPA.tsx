@@ -33,7 +33,7 @@ import { toast } from "sonner";
 import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, updateDoc, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
-import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, formatarData, diasRestantes, nivelUrgenciaPA, foiConcluidoForaDoPrazo } from "@/lib/prazo";
+import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, formatarData, diasRestantes, nivelUrgenciaPA, foiConcluidoForaDoPrazo, dataCivilAtual } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import { getBadgeSituacaoPA } from "@/lib/utils";
 import { DetalhesModalPA } from "./DetalhesModalPA";
@@ -140,7 +140,19 @@ const CardPAComponent = ({
     em: p.prorrogacoes?.[index]?.em,
   }));
 
-  const nivelPA = nivelUrgenciaPA(p.prazoFatal || p.finalPrazo, p.tipoPA, siteSettings);
+  // V9.z — Conselho pós-deliberação (Triagem/Resposta a Recurso/Decisão da
+  // Autoridade/Envio à ATH): prazoFatal/finalPrazo ainda carregam o prazo de
+  // 30 dias da fase COM_CONSELHO (nunca são limpos nessas transições) — sem
+  // este corte o card mostrava "VENCIDO" usando um prazo que não existe mais
+  // nessa etapa (ver mesmo corte em MesaPA.tsx/AssessorGroup.tsx).
+  const semPrazoRealConselho =
+    p.situacaoFluxoConselho === "TRIAGEM_AUTOS"
+    || p.situacaoFluxoConselho === "FAZENDO_RESPOSTA_RECURSO"
+    || p.situacaoFluxoConselho === "DECISAO_AUTORIDADE"
+    || p.situacaoFluxoConselho === "ENVIO_ATH";
+  const nivelPA = semPrazoRealConselho
+    ? "no_prazo"
+    : nivelUrgenciaPA(p.prazoFatal || p.finalPrazo, p.tipoPA, siteSettings);
 
   const badgeSituacaoPA = getBadgeSituacaoPA({
     situacaoFluxoPA: p.situacaoFluxoPA,
@@ -218,7 +230,10 @@ const CardPAComponent = ({
 
   const reativarProcesso = async () => {
     if (!onReativarProcesso) return;
-    if (!ehAdmin && !motivoReabertura.trim()) {
+    // V9.z — Motivo sempre obrigatório, inclusive para admin: reabertura
+    // muda o resultado final de um processo já encerrado, então precisa de
+    // justificativa registrada independente de quem está reabrindo.
+    if (!motivoReabertura.trim()) {
       toast.error("Informe o motivo da reabertura.");
       return;
     }
@@ -227,6 +242,13 @@ const CardPAComponent = ({
     // "atrasado" desde o primeiro segundo.
     if (!novoPrazoFatal) {
       toast.error("Informe o novo prazo fatal.");
+      return;
+    }
+    // V9.z — Reabrir com um prazo que já está no passado deixaria o
+    // processo "vencido" desde o primeiro segundo, o mesmo problema que essa
+    // obrigatoriedade deveria evitar.
+    if (novoPrazoFatal < dataCivilAtual()) {
+      toast.error("O novo prazo fatal não pode estar no passado.");
       return;
     }
     try {
@@ -501,7 +523,7 @@ const CardPAComponent = ({
               {p.status === "concluido" && p.manifestacaoMPM && p.manifestacaoMPM !== "diligencia_complementar" && (
                 <Badge variant="outline" className="text-[10px] h-5 border-green-300 text-green-800 bg-green-50">
                   {p.manifestacaoMPM === "denuncia"
-                    ? "Denúncia Oferecida"
+                    ? `Denúncia Oferecida${p.numeroProcessoPenalMPM ? ` (${p.numeroProcessoPenalMPM})` : ""}`
                     : p.manifestacaoMPM === "outras"
                       ? (p.observacaoManifestacaoMPM || "Outras")
                       : "Arquivado"}
@@ -565,7 +587,7 @@ const CardPAComponent = ({
             {p.dataInicioPrazo && (
               <p className="flex items-center gap-1 text-purple-700 font-medium"><Calendar className="w-3 h-3" /> <strong>Início do Prazo:</strong> {formatarData(p.dataInicioPrazo)}</p>
             )}
-            {p.prazoFatal && (
+            {p.prazoFatal && !semPrazoRealConselho && (
               <p className={`flex items-center gap-1 font-semibold ${diasRestantes(p.prazoFatal) <= 5 ? "text-red-600" : "text-orange-600"}`}>
                 <AlertCircle className="w-3 h-3" /> <strong>Prazo Final:</strong> {formatarData(p.prazoFatal)}
               </p>
@@ -589,6 +611,20 @@ const CardPAComponent = ({
                     {item.em && <div className="text-[10px] text-amber-700 mt-0.5">Registro: {formatarData(item.em)}</div>}
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* V9.z — Publicação do Aditamento: no caso de Diligência Complementar
+              (Sindicância), é o registro que justifica o processo estar de volta
+              Com o Encarregado com novo prazo — relevante ver direto no card,
+              não só no modal de Detalhes. */}
+          {p.aditamentoNumero && (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2">
+              <div className="text-[10px] font-black uppercase tracking-wide text-indigo-700 mb-1">Publicação do Aditamento</div>
+              <div className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-100 rounded px-2 py-1">
+                <div className="font-semibold">{p.aditamentoNumero}</div>
+                {p.aditamentoData && <div className="text-indigo-800">Publicado em: {formatarData(p.aditamentoData)}</div>}
               </div>
             </div>
           )}
@@ -648,7 +684,15 @@ const CardPAComponent = ({
               || ehIPouOutros
               || p.situacaoFluxoPA === "AGUARDANDO_MPM"
               || p.situacaoFluxoPA === "FAZENDO_PORTARIA"
-              || p.situacaoFluxoConselho === "FAZENDO_PORTARIA";
+              || p.situacaoFluxoConselho === "FAZENDO_PORTARIA"
+              // V9.z — Conselho pós-deliberação (Triagem/Resposta a Recurso/
+              // Decisão da Autoridade/Envio à ATH): mesmo motivo do
+              // FAZENDO_PORTARIA acima — saiu da coluna de tipo, não tem
+              // atalho dedicado, só o modal "Ação" avança essas etapas.
+              || p.situacaoFluxoConselho === "TRIAGEM_AUTOS"
+              || p.situacaoFluxoConselho === "FAZENDO_RESPOSTA_RECURSO"
+              || p.situacaoFluxoConselho === "DECISAO_AUTORIDADE"
+              || p.situacaoFluxoConselho === "ENVIO_ATH";
             return (
             <div className="space-y-2 mt-3 pt-3 border-t border-slate-100">
               <div className={`grid gap-2 ${mostrarAcao ? "grid-cols-3" : (onEdit ? "grid-cols-2" : "grid-cols-1")}`}>
@@ -777,17 +821,17 @@ const CardPAComponent = ({
             <DialogHeader>
               <DialogTitle>Reabrir Processo {p.numero}</DialogTitle>
               <DialogDescription>
-                {ehAdmin ? "Defina o novo prazo fatal para reabrir o processo." : "Informe o motivo da reabertura e defina o novo prazo fatal."}
+                Informe o motivo da reabertura e defina o novo prazo fatal.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor={`motivo-${p.id}`}>Motivo da reabertura {!ehAdmin ? "*" : ""}</Label>
+                <Label htmlFor={`motivo-${p.id}`}>Motivo da reabertura *</Label>
                 <Textarea id={`motivo-${p.id}`} value={motivoReabertura} onChange={(e) => setMotivoReabertura(e.target.value)} placeholder="Descreva o motivo" rows={3} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`prazo-fatal-${p.id}`}>Novo prazo fatal *</Label>
-                <Input id={`prazo-fatal-${p.id}`} type="date" value={novoPrazoFatal} onChange={(e) => setNovoPrazoFatal(e.target.value)} />
+                <Input id={`prazo-fatal-${p.id}`} type="date" min={dataCivilAtual()} value={novoPrazoFatal} onChange={(e) => setNovoPrazoFatal(e.target.value)} />
               </div>
             </div>
             <DialogFooter>

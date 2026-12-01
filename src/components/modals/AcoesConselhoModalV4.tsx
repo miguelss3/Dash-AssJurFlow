@@ -19,6 +19,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { dataCivilAtual } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -73,6 +74,9 @@ export function AcoesConselhoModalV4({
   const [numeroMemoriaAth, setNumeroMemoriaAth] = useState<string>("");
   const [prazoFatalAtual, setPrazoFatalAtual] = useState<string>("");
   const [dataInicioPrazoAtual, setDataInicioPrazoAtual] = useState<string>("");
+  // V9.z — Usada para validar a data de assinatura (não pode ser anterior
+  // à entrada do processo).
+  const [dataEntradaAtual, setDataEntradaAtual] = useState<string>("");
 
   // Inputs voláteis das fases.
   const [dataAssinatura, setDataAssinatura] = useState<string>("");
@@ -106,6 +110,7 @@ export function AcoesConselhoModalV4({
             || "").toString(),
         );
         setDataInicioPrazoAtual(((data?.dataInicioPrazo as string | undefined) || "").toString());
+        setDataEntradaAtual(((data?.dataEntrada as string | undefined) || "").toString());
         // Pré-preenche o campo de input com o valor já gravado, quando houver.
         setMemoriaAthInput(((data?.numeroMemoriaAth as string | undefined) || "").toString());
       } catch (error) {
@@ -255,6 +260,8 @@ export function AcoesConselhoModalV4({
                 <Input
                   id="data-assinatura"
                   type="date"
+                  min={dataEntradaAtual || undefined}
+                  max={dataCivilAtual()}
                   value={dataAssinatura}
                   onChange={(e) => setDataAssinatura(e.target.value)}
                 />
@@ -266,6 +273,17 @@ export function AcoesConselhoModalV4({
                 onClick={() => {
                   if (!dataAssinatura) {
                     toast.error("Informe a data de assinatura.");
+                    return;
+                  }
+                  // V9.z — Sem validação, qualquer data era aceita (ex.: 2020
+                  // ou 2027 com entrada em 2026), o que distorcia completamente
+                  // o prazo calculado a partir dela.
+                  if (dataEntradaAtual && dataAssinatura < dataEntradaAtual) {
+                    toast.error("A data de assinatura não pode ser anterior à entrada do processo.");
+                    return;
+                  }
+                  if (dataAssinatura > dataCivilAtual()) {
+                    toast.error("A data de assinatura não pode estar no futuro.");
                     return;
                   }
                   const dataInicioPrazo = somarDiasISO(dataAssinatura, 1);
