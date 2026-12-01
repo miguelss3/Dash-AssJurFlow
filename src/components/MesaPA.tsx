@@ -297,6 +297,16 @@ export function MesaPA({
       return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
     }
 
+    // V9.z — Minuta da Portaria ainda sendo elaborada (recém-cadastrado, sem
+    // assessor distribuído, sem Chefia ter assinado nada ainda): não existe
+    // prazo correndo nessa fase (o prazo só nasce em COM_ENCARREGADO, com a
+    // entrega ao Encarregado). Sem este corte, cada IPM/Sindicância/Conselho
+    // novo caía direto na coluna de tipo como "dentro do prazo", pulando
+    // Aguardando Distribuição → Mesa do Assessor → Despacho para assinatura.
+    if (situacaoPA === "FAZENDO_PORTARIA" || situacaoConselho === "FAZENDO_PORTARIA") {
+      return { emAndamento: null, portaria: null, aguardandoAssinaturaSolucao: null, atrasado: false };
+    }
+
     // 4. Se chegou aqui, está na mão do Encarregado (Em Andamento Real) —
     // ou, para tipos sem coluna fixa (Investigação Preliminar/Outros), na
     // mesa do assessor/Aguardando Distribuição. O atraso é calculado pelo

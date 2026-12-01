@@ -638,7 +638,17 @@ const CardPAComponent = ({
             // Complementar) não tem atalho dedicado no card — só o modal
             // "Ação" cobre essas 3 opções, então ele precisa continuar
             // disponível mesmo dentro da Mesa do Assessor.
-            const mostrarAcao = !dentroDaMesaDoAssessor || ehIPouOutros || p.situacaoFluxoPA === "AGUARDANDO_MPM";
+            // V9.z — Idem para FAZENDO_PORTARIA: desde que esse estado passou
+            // a cair na Mesa do Assessor (antes ia direto para a coluna de
+            // tipo), também não tem atalho dedicado — sem "Ação" aqui, o
+            // assessor não tem como despachar a minuta para a assinatura da
+            // Chefia/Cmt.
+            const mostrarAcao =
+              !dentroDaMesaDoAssessor
+              || ehIPouOutros
+              || p.situacaoFluxoPA === "AGUARDANDO_MPM"
+              || p.situacaoFluxoPA === "FAZENDO_PORTARIA"
+              || p.situacaoFluxoConselho === "FAZENDO_PORTARIA";
             return (
             <div className="space-y-2 mt-3 pt-3 border-t border-slate-100">
               <div className={`grid gap-2 ${mostrarAcao ? "grid-cols-3" : (onEdit ? "grid-cols-2" : "grid-cols-1")}`}>
