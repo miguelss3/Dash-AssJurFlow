@@ -47,11 +47,14 @@ export function IndiceMensalCard({ processos, setorAtivo, loadingProcessos = fal
   const criadosMes = useMemo(
     () =>
       processosDoSetor.filter((p) => {
-        // pode existir tanto `criadoEm` (novo) quanto `dataEntrada` (legado)
-        return (
-          ehDoMesAtual(p.criadoEm, mesRef) ||
-          ehDoMesAtual((p as unknown as { dataEntrada?: unknown }).dataEntrada, mesRef)
-        );
+        // V-fix F13 — `dataEntrada` (data informada no cadastro) é quem manda;
+        // `criadoEm` (data em que o registro foi salvo no sistema) só entra
+        // como fallback para processos legados sem `dataEntrada`. Antes, o
+        // "ou" entre os dois contava a entrada no mês do CADASTRO mesmo
+        // quando `dataEntrada` apontava para outro mês/ano.
+        const dataEntradaValor = (p as unknown as { dataEntrada?: unknown }).dataEntrada;
+        if (dataEntradaValor) return ehDoMesAtual(dataEntradaValor, mesRef);
+        return ehDoMesAtual(p.criadoEm, mesRef);
       }).length,
     [processosDoSetor, mesRef],
   );

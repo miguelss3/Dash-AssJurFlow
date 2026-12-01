@@ -227,7 +227,11 @@ export function Estatisticas({ processos, loadingProcessos = false, statsServido
     meses.forEach((m) => map.set(m.key, 0));
 
     processos.forEach((p) => {
-      const dataBase = p.criadoEm || p.dataEntrada || p.entrada;
+      // V-fix F13 — `dataEntrada` (informada no cadastro) tem precedência
+      // sobre `criadoEm` (data em que o registro foi salvo); senão, um
+      // processo cadastrado hoje com `dataEntrada` em outro mês/ano era
+      // contado no mês do CADASTRO, não no mês da entrada real.
+      const dataBase = p.dataEntrada || p.criadoEm || p.entrada;
       if (!dataBase) return;
       const d = new Date(dataBase);
       if (Number.isNaN(d.getTime())) return;
@@ -290,7 +294,7 @@ export function Estatisticas({ processos, loadingProcessos = false, statsServido
     return d.getMonth() === mesAtual && d.getFullYear() === anoAtual;
   };
 
-  const cadastradosMes = processos.filter((p) => noMesAtual(p.criadoEm || p.dataEntrada || p.entrada)).length;
+  const cadastradosMes = processos.filter((p) => noMesAtual(p.dataEntrada || p.criadoEm || p.entrada)).length;
   const finalizadosMes = processos.filter(
     (p) => p.status === "concluido" && noMesAtual(p.atualizadoEm || p.criadoEm),
   ).length;

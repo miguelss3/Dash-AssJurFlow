@@ -17,6 +17,7 @@ import { CardDU } from "./CardDU";
 import type { SiteSettings } from "@/types/siteSettings";
 import { DEFAULT_DU_BOARD_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes, statusPrazo } from "@/lib/prazo";
+import { toast } from "sonner";
 
 interface Props {
   processos: Processo[];
@@ -146,6 +147,20 @@ export function MesaDU({
       const responsavelAnterior = processoAtual?.responsavel || "";
       const situacaoFluxo = RETROCESSO_FLUXO[novoResponsavel];
       const mensagemHistorico = `Fluxo retroagido manualmente para ${novoResponsavel}`;
+
+      // V-fix F3 — Um processo ainda em "Aguardando Distribuição" (sem
+      // assessor) não passou por despacho nem assinatura; arrastá-lo direto
+      // para "Mesa do Chefe"/"Aguardando Assinatura"/"Aguardando Resposta"
+      // pulava essas etapas inteiras e deixava o card num estado órfão (sem
+      // responsável, mas com situacaoFluxo avançado).
+      if (!responsavelAnterior.trim()) {
+        toast.error(
+          "Distribua o processo a um assessor antes de movê-lo para essa etapa do fluxo.",
+        );
+        setActiveId(null);
+        setActiveProcesso(null);
+        return;
+      }
 
       if (onRedistribuir) {
         Promise.resolve(

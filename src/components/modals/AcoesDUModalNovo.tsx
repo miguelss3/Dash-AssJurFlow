@@ -30,8 +30,10 @@ import {
   LABEL_ASSINATURA_DESTINO,
   LABEL_SITUACAO,
   SituacaoFluxoDU,
+  formatarNumeroExterno,
   normalizeSituacao,
 } from "./AcoesDUModalNovo/shared";
+import { formatarData } from "@/lib/prazo";
 
 // Data civil de hoje (fuso local), no formato YYYY-MM-DD. Evita o bug de
 // fuso horário de `new Date().toISOString()` (que usa UTC e pode "recuar"
@@ -104,6 +106,21 @@ export function AcoesDUModalNovo({
   // do corpo do modal, restando só o complemento de registrar uma resposta
   // que chegou atrasada. Ver carregarFluxo() para o cálculo.
   const [processoConcluido, setProcessoConcluido] = useState(false);
+  // V-fix F8/F14 — Um processo ainda "Aguardando Distribuição" não tem
+  // assessor (`responsavel`) atribuído. Despachar para a Chefia nesse
+  // estado deixava o card num limbo: avançava `situacaoFluxo` sem nunca
+  // ganhar um responsável, e o Kanban/modal passavam a mostrar status
+  // divergentes entre si (ver MesaDU.tsx).
+  const [temResponsavel, setTemResponsavel] = useState(true);
+  // V-fix F9 — Confirmação + motivo exigidos para encerrar manualmente.
+  const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
+  const [motivoFinalizacaoManual, setMotivoFinalizacaoManual] = useState("");
+  const [finalizandoManual, setFinalizandoManual] = useState(false);
+  // V-fix F10 — Confirmação + motivo exigidos para "Devolver ao Assessor"
+  // (compartilhado entre a devolução na Chefia e a minuta rejeitada no SPED).
+  const [modalDevolverAberto, setModalDevolverAberto] = useState(false);
+  const [motivoDevolucao, setMotivoDevolucao] = useState("");
+  const [devolvendoAssessor, setDevolvendoAssessor] = useState(false);
 
   // ---------------- Carga ----------------
   // V4.2 — Contador de corrida: se o usuário abrir o modal de um processo e,
@@ -130,6 +147,7 @@ export function AcoesDUModalNovo({
       setProcessoConcluido(
         data?.finalizado === true || statusNorm === "concluido" || statusNorm === "concluído",
       );
+      setTemResponsavel(Boolean(String(data?.responsavel || "").trim()));
 
       setSituacaoFluxo(normalizeSituacao(pedido?.situacaoFluxo));
       setAcaoPrincipal((pedido?.acaoPrincipal as AcaoPrincipal) || "DILIGENCIA");
@@ -261,9 +279,14 @@ export function AcoesDUModalNovo({
     setNumeroAnterior("");
     setPrazoAnterior("");
     setProcessoConcluido(false);
+    setTemResponsavel(true);
     setTardioAberto(false);
     setNumeroRecebidoTardio("");
     setDataRecebidoTardio("");
+    setModalFinalizarAberto(false);
+    setMotivoFinalizacaoManual("");
+    setModalDevolverAberto(false);
+    setMotivoDevolucao("");
     carregarFluxo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, processoId]);
@@ -490,7 +513,7 @@ export function AcoesDUModalNovo({
     }
   };
 
-  const finalizarProcesso = async () => {
+  const finalizarProcesso = async (motivoManual?: string) => {
     if (!processoId || !user) return;
     try {
       const processoRef = doc(db, "processos", processoId);
@@ -499,7 +522,6 @@ export function AcoesDUModalNovo({
       const pedidoAtual = (dataAtual?.pedidoSubsidios as Record<string, unknown>) || {};
       const previousDoc = { ...dataAtual };
       delete (previousDoc as Record<string, unknown>).ultimaAcaoFluxo;
-      const descricao = "Processo finalizado no fluxo DU.";
 
       const agoraISO = new Date().toISOString();
 
@@ -541,12 +563,32 @@ export function AcoesDUModalNovo({
           ? [...historicoExistente, ...novosItens]
           : historicoExistente;
 
+      // V-fix F6 — O nº do documento desta rodada final é o "documento
+      // final" do processo: grava em `numeroDocFinal`, sem sobrescrever
+      // `numeroDocumentoDU`/`numeroDiex`/`numeroSaida` — campos que guardam
+      // o nº do PEDIDO de subsídios original e que o CadastroDU lê em
+      // "Nº envio/saída" (ver preencherParaEdicao em CadastroDU.tsx).
+      const numeroDocFinalEfetivo =
+        numeroDocEfetivo
+        || numeroDiexExternoEfetivo
+        || numeroOficioExternoEfetivo
+        || (pedidoAtual.numeroDocFinal as string)
+        || "";
+
+      const rotuloDocFinal = [numeroDocEfetivo, numeroDiexExternoEfetivo, numeroOficioExternoEfetivo]
+        .filter((s) => s && s.trim().length > 0)
+        .join(" / ");
+      const descricao = [
+        "Processo finalizado no fluxo DU.",
+        rotuloDocFinal ? `Documento final: ${rotuloDocFinal}.` : "",
+        motivoManual?.trim() ? `Motivo: ${motivoManual.trim()}.` : "",
+      ].filter(Boolean).join(" ");
+
       const patchPedidoSubsidios = {
         ...pedidoAtual,
         situacaoFluxo: "FINALIZADO",
         numeroDiexHistorico: numeroDiexHistorico ?? [],
-        numeroDocumentoDU: numeroDocEfetivo || null,
-        numeroDiex: numeroDocEfetivo || null,
+        numeroDocFinal: numeroDocFinalEfetivo || null,
       };
 
       // Sanitização defensiva para todos os campos do updateDoc
@@ -592,6 +634,13 @@ export function AcoesDUModalNovo({
   const handleDespachoUniversal = () => {
     switch (situacaoFluxo) {
       case "MESA_ASSESSOR": {
+        // V-fix F8/F14 — Sem assessor distribuído não há quem despache: o
+        // card ficaria em "situacaoFluxo: CHEFIA_DILIGENCIA" sem nenhum
+        // responsável, um estado órfão que o Kanban não sabe exibir.
+        if (!temResponsavel) {
+          toast.error("Distribua o processo a um assessor antes de despachar para a Chefia.");
+          return;
+        }
         const ehReiteracao = acaoPrincipal === "DILIGENCIA" && isReiteracao;
         // V3.10 — Se o assessor já definiu o prazo ao despachar, a flag
         // possuiPrazoDU precisa ir junto com o mesmo valor "true". Sem isso,
@@ -641,7 +690,7 @@ export function AcoesDUModalNovo({
               dataPrazo: dataPrazo.trim(),
               assinaturaDestino: "chefe",
               acaoPrincipal: "DILIGENCIA",
-              descricaoOverride: `DIEx ${numero} assinado pelo Chefe da AssJur. Prazo iniciado.`,
+              descricaoOverride: `DIEx ${numero} assinado pelo Chefe da AssJur. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
             });
           } else {
             void finalizarProcesso();
@@ -661,9 +710,24 @@ export function AcoesDUModalNovo({
       case "AGUARDANDO_ASSINATURA": {
         // V2.7 — Eliminado o conceito de 2 estágios. Com os números obrigatórios
         // preenchidos, o clique único registra e roteia conforme o prazo.
-        const numero = numeroDocumentoDU.trim();
-        if (assinaturaDestino === "chefe" && !numero) {
-          toast.error("Informe o número do documento gerado.");
+        // V-fix F5 — Para CHEM/Cmt o número não vive em `numeroDocumentoDU`
+        // (esse campo é exclusivo do DIEx Simplificado assinado pelo Chefe):
+        // monta o rótulo a partir do(s) documento(s) externo(s) escolhido(s).
+        const numero =
+          assinaturaDestino === "chefe"
+            ? numeroDocumentoDU.trim()
+            : formatarNumeroExterno({
+                incluiDiexExterno,
+                numeroDiexExterno,
+                incluiOficioExterno,
+                numeroOficioExterno,
+              });
+        if (!numero) {
+          toast.error(
+            assinaturaDestino === "chefe"
+              ? "Informe o número do documento gerado."
+              : "Informe o número do documento assinado.",
+          );
           return;
         }
         const rotuloAutoridade = LABEL_ASSINATURA_DESTINO[assinaturaDestino];
@@ -678,7 +742,7 @@ export function AcoesDUModalNovo({
             possuiPrazoDU: true,
             dataPrazo: dataPrazo.trim(),
             assinaturaDestino,
-            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Prazo iniciado.`,
+            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
           });
         } else {
           // V4.12 — Assinatura externa (CHEM/Cmt) sem prazo: fecha a rodada e
@@ -721,19 +785,23 @@ export function AcoesDUModalNovo({
           numeroSaida: "",
           numeroDiexExterno: "",
           numeroOficioExterno: "",
-          descricaoOverride: "Resposta recebida. Em análise pelo assessor.",
+          descricaoOverride: `Resposta recebida: ${numero}. Em análise pelo assessor.`,
         });
         return;
       }
     }
   };
 
-  // V3.3 — Reiteração devolve o processo ao Assessor para que ele prepare
-  // a nova minuta e defina um novo prazo. Limpa os números/prazo ativos
-  // (o histórico permanece preservado em pedidoSubsidios.numeroDiexHistorico)
-  // e incrementa o contador oficial de reiterações.
+  // V3.3 — Reiteração manda o processo de volta à CHEFIA (o próprio rótulo
+  // do botão é "Reiterar Pedido (Devolver à Chefia)") para que uma nova
+  // rodada de assinatura/aprovação aconteça, com o contador de reiterações
+  // incrementado e os números/prazo da rodada vencida limpos (o histórico
+  // permanece preservado em pedidoSubsidios.numeroDiexHistorico).
+  // V-fix F10 — Antes mandava para "MESA_ASSESSOR", contradizendo o rótulo
+  // e exigindo que o assessor reabrisse manualmente o despacho com a caixa
+  // "Reiteração" (sempre desmarcada de novo).
   const handleReiterar = () => {
-    void avancarFluxo("MESA_ASSESSOR", {
+    void avancarFluxo("CHEFIA_DILIGENCIA", {
       numeroDocumentoDU: "",
       numeroDiex: "",
       numeroDiexExterno: "",
@@ -743,8 +811,7 @@ export function AcoesDUModalNovo({
       dataPrazo: "",
       prazoResposta: "",
       reiteracoesIncrement: 1,
-      descricaoOverride:
-        "Assessor iniciou a Reiteração. Aguardando definição do novo prazo e envio para assinatura.",
+      descricaoOverride: "Reiteração de Pedido de Subsídios devolvida à Chefia.",
     });
   };
 
@@ -752,7 +819,9 @@ export function AcoesDUModalNovo({
   // V4.10 — Limpa os números do documento desta rodada (rejeitada): o
   // assessor vai preparar uma minuta nova, o campo não deve vir pré-
   // preenchido com o número antigo "fantasma".
-  const handleMinutaRejeitada = () => {
+  // V-fix F10 — Agora exige um motivo (confirmado pelo modal de confirmação
+  // no rodapé) em vez de devolver com um clique só.
+  const handleMinutaRejeitada = (motivo: string) => {
     void avancarFluxo("MESA_ASSESSOR", {
       possuiPrazoDU: false,
       numeroDocumentoDU: "",
@@ -760,22 +829,46 @@ export function AcoesDUModalNovo({
       numeroSaida: "",
       numeroDiexExterno: "",
       numeroOficioExterno: "",
-      descricaoOverride: "Minuta rejeitada no SPED. Devolvida ao assessor para correções.",
+      descricaoOverride: `Minuta rejeitada no SPED. Devolvida ao assessor para correções. Motivo: ${motivo}.`,
     });
   };
 
   // V2.7 — Devolver ao Assessor (Chefia desiste sem ação).
   // V4.10 — Mesma limpeza: a chefia desistiu desta rodada, então o número
   // (se já tinha sido informado) não deve sobrar pré-preenchido na próxima.
-  const handleDevolverAssessor = () => {
+  // V-fix F10 — Agora exige um motivo (confirmado pelo modal de confirmação
+  // no rodapé) em vez de devolver com um clique só.
+  const handleDevolverAssessor = (motivo: string) => {
     void avancarFluxo("MESA_ASSESSOR", {
       numeroDocumentoDU: "",
       numeroDiex: "",
       numeroSaida: "",
       numeroDiexExterno: "",
       numeroOficioExterno: "",
-      descricaoOverride: "Chefia devolveu o processo ao assessor sem ação.",
+      descricaoOverride: `Chefia devolveu o processo ao assessor sem ação. Motivo: ${motivo}.`,
     });
+  };
+
+  // V-fix F10 — Dispara qualquer uma das duas devoluções pendentes
+  // (Chefia desistiu / minuta rejeitada no SPED) após a confirmação.
+  const confirmarDevolverAssessor = async () => {
+    const motivo = motivoDevolucao.trim();
+    if (!motivo) {
+      toast.error("Informe o motivo da devolução.");
+      return;
+    }
+    setDevolvendoAssessor(true);
+    try {
+      if (situacaoFluxo === "AGUARDANDO_ASSINATURA") {
+        await Promise.resolve(handleMinutaRejeitada(motivo));
+      } else {
+        await Promise.resolve(handleDevolverAssessor(motivo));
+      }
+      setModalDevolverAberto(false);
+      setMotivoDevolucao("");
+    } finally {
+      setDevolvendoAssessor(false);
+    }
   };
 
   // V3.6 — Registra uma resposta que chegou depois do Robô Vigia já ter
@@ -814,7 +907,7 @@ export function AcoesDUModalNovo({
         ...historicoRecebidosAtual,
         { numero, dataRecebimento },
       ];
-      const descricao = `Resposta tardia (fora do prazo) registrada manualmente: ${numero}.`;
+      const descricao = `Resposta tardia (fora do prazo) registrada manualmente: ${numero} (recebido em ${formatarData(dataRecebimento)}).`;
 
       await updateDoc(processoRef, sanitizar({
         "pedidoSubsidios.historicoRecebidos": novoHistoricoRecebidos,
@@ -845,6 +938,8 @@ export function AcoesDUModalNovo({
   const despachoBloqueado = useMemo(() => {
     switch (situacaoFluxo) {
       case "MESA_ASSESSOR":
+        // V-fix F8/F14 — Sem assessor distribuído, não há despacho possível.
+        if (!temResponsavel) return true;
         // Para DILIGENCIA exigimos prazo; DEFESA é livre.
         if (acaoPrincipal === "DILIGENCIA" && !dataPrazo.trim()) return true;
         // CHEM/Cmt assinam por fora do sistema (DIEx externo ou Ofício) — o
@@ -862,11 +957,16 @@ export function AcoesDUModalNovo({
         return false;
       case "AGUARDANDO_ASSINATURA": {
         // Campos obrigatórios das colunas fixas (input de número da Vigília).
+        // V-fix F11 — Era um "OU" entre DIEx e Ofício: bastava preencher UM
+        // dos dois números para liberar o botão, mesmo com os DOIS tipos
+        // marcados (documento duplo) — o segundo seguia em branco. Agora
+        // cada tipo marcado precisa do seu próprio número preenchido.
         const externoOk =
           assinaturaDestino === "chefe"
             ? numeroDocumentoDU.trim().length > 0
-            : (incluiDiexExterno && numeroDiexExterno.trim().length > 0)
-              || (incluiOficioExterno && numeroOficioExterno.trim().length > 0);
+            : (incluiDiexExterno || incluiOficioExterno)
+              && (!incluiDiexExterno || numeroDiexExterno.trim().length > 0)
+              && (!incluiOficioExterno || numeroOficioExterno.trim().length > 0);
         if (!externoOk) return true;
         if (possuiPrazoDU && !dataPrazo.trim()) return true;
         return false;
@@ -889,6 +989,7 @@ export function AcoesDUModalNovo({
     numeroDiexExterno,
     numeroOficioExterno,
     ehChefia,
+    temResponsavel,
   ]);
 
   // ---------------- Roteamento de visões ----------------
@@ -934,8 +1035,15 @@ export function AcoesDUModalNovo({
       );
     }
     return (
-      <FormularioDespacho
-        acaoPrincipal={acaoPrincipal}
+      <div className="space-y-3">
+        {!temResponsavel && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[12px] text-amber-900">
+            <strong>Processo ainda não distribuído.</strong> Arraste o card para a coluna
+            de um assessor antes de despachar para a Chefia.
+          </div>
+        )}
+        <FormularioDespacho
+          acaoPrincipal={acaoPrincipal}
         setAcaoPrincipal={setAcaoPrincipal}
         assinaturaDestino={assinaturaDestino}
         setAssinaturaDestino={setAssinaturaDestino}
@@ -955,7 +1063,8 @@ export function AcoesDUModalNovo({
         setNumeroOficioExterno={setNumeroOficioExterno}
         numeroAnterior={numeroAnterior}
         prazoAnterior={prazoAnterior}
-      />
+        />
+      </div>
     );
   };
 
@@ -1046,7 +1155,7 @@ export function AcoesDUModalNovo({
                      "Devolver ao Assessor" tanto na Chefia quanto no SPED. */}
                 {ehChefia && situacaoFluxo === "CHEFIA_DILIGENCIA" && (
                   <button
-                    onClick={handleDevolverAssessor}
+                    onClick={() => { setMotivoDevolucao(""); setModalDevolverAberto(true); }}
                     className="w-full py-3 rounded-xl text-sm font-bold bg-white border border-amber-400 text-amber-700 hover:bg-amber-50"
                   >
                     Devolver ao Assessor
@@ -1055,7 +1164,7 @@ export function AcoesDUModalNovo({
 
                 {situacaoFluxo === "AGUARDANDO_ASSINATURA" && (
                   <button
-                    onClick={handleMinutaRejeitada}
+                    onClick={() => { setMotivoDevolucao(""); setModalDevolverAberto(true); }}
                     className="w-full py-3 rounded-xl text-sm font-bold bg-white border border-amber-400 text-amber-700 hover:bg-amber-50"
                   >
                     Devolver ao Assessor
@@ -1152,7 +1261,7 @@ export function AcoesDUModalNovo({
                  processo ainda não foi finalizado. */}
             {!processoConcluido && (
               <button
-                onClick={() => void finalizarProcesso()}
+                onClick={() => { setMotivoFinalizacaoManual(""); setModalFinalizarAberto(true); }}
                 className="w-full py-3 rounded-xl text-sm font-bold bg-white border border-red-300 text-red-700 hover:bg-red-50"
               >
                 Finalizar Processo
@@ -1161,6 +1270,103 @@ export function AcoesDUModalNovo({
           </div>
         )}
       </DialogContent>
+
+      {/* V-fix F9 — Encerramento manual (fora do fluxo normal) agora exige
+          confirmação explícita e um motivo, em vez de encerrar com 1 clique
+          sem documento nem justificativa. */}
+      <Dialog open={modalFinalizarAberto} onOpenChange={setModalFinalizarAberto}>
+        <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>Finalizar processo {numeroProcesso}?</DialogTitle>
+            <DialogDescription>
+              Esta ação encerra o fluxo DU imediatamente. Informe o motivo do encerramento
+              manual (fora da sequência normal de despacho/assinatura).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <label className={DOC_LABEL_CLASS}>Motivo do encerramento *</label>
+            <textarea
+              value={motivoFinalizacaoManual}
+              onChange={(e) => setMotivoFinalizacaoManual(e.target.value)}
+              placeholder="Ex: processo arquivado a pedido da parte, sem necessidade de resposta."
+              className={`${DOC_INPUT_CLASS} min-h-[80px]`}
+            />
+          </div>
+          <div className="flex gap-2 mt-2">
+            <button
+              type="button"
+              onClick={() => setModalFinalizarAberto(false)}
+              disabled={finalizandoManual}
+              className="flex-1 py-2 rounded-lg text-xs font-bold bg-white border border-slate-300 text-slate-600 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const motivo = motivoFinalizacaoManual.trim();
+                if (!motivo) {
+                  toast.error("Informe o motivo do encerramento.");
+                  return;
+                }
+                setFinalizandoManual(true);
+                try {
+                  await finalizarProcesso(motivo);
+                  setModalFinalizarAberto(false);
+                  setMotivoFinalizacaoManual("");
+                } finally {
+                  setFinalizandoManual(false);
+                }
+              }}
+              disabled={finalizandoManual || !motivoFinalizacaoManual.trim()}
+              className="flex-1 py-2 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800 disabled:opacity-50"
+            >
+              {finalizandoManual ? "Finalizando..." : "Confirmar Encerramento"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* V-fix F10 — "Devolver ao Assessor" (Chefia desiste / minuta
+          rejeitada no SPED) agora exige confirmação + motivo. */}
+      <Dialog open={modalDevolverAberto} onOpenChange={setModalDevolverAberto}>
+        <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>Devolver ao Assessor?</DialogTitle>
+            <DialogDescription>
+              O processo volta para a mesa do assessor responsável, sem despacho nem assinatura.
+              Informe o motivo da devolução.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <label className={DOC_LABEL_CLASS}>Motivo da devolução *</label>
+            <textarea
+              value={motivoDevolucao}
+              onChange={(e) => setMotivoDevolucao(e.target.value)}
+              placeholder="Ex: minuta com inconsistências, revisar antes de reenviar."
+              className={`${DOC_INPUT_CLASS} min-h-[80px]`}
+            />
+          </div>
+          <div className="flex gap-2 mt-2">
+            <button
+              type="button"
+              onClick={() => setModalDevolverAberto(false)}
+              disabled={devolvendoAssessor}
+              className="flex-1 py-2 rounded-lg text-xs font-bold bg-white border border-slate-300 text-slate-600 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmarDevolverAssessor()}
+              disabled={devolvendoAssessor || !motivoDevolucao.trim()}
+              className="flex-1 py-2 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {devolvendoAssessor ? "Devolvendo..." : "Confirmar Devolução"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

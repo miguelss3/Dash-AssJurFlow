@@ -227,7 +227,9 @@ export function exportIndicadoresDUPdf(processosTodos: Processo[]) {
   });
   const porMes = new Map(meses.map((m) => [m.chave, { cadastrados: 0, concluidos: 0 }]));
   processos.forEach((p) => {
-    const dataBase = p.criadoEm || p.dataEntrada;
+    // V-fix F13 — `dataEntrada` tem precedência sobre `criadoEm`: ver mesma
+    // correção em Dashboard.tsx/IndiceMensalCard.tsx/Estatisticas.tsx.
+    const dataBase = p.dataEntrada || p.criadoEm;
     if (!dataBase) return;
     const d = new Date(dataBase);
     if (Number.isNaN(d.getTime())) return;
@@ -433,7 +435,7 @@ function exportTipoPA(processos: Processo[], tipo: "sindicancia" | "ipm") {
       p.interessado || p.cliente || "-",
       p.encarregado || "-",
       p.responsavel || "-",
-      formatDate(p.criadoEm || p.dataEntrada),
+      formatDate(p.dataEntrada || p.criadoEm),
       formatDate(prazoReferencia(p)),
     ];
   });
@@ -444,7 +446,7 @@ function exportTipoPA(processos: Processo[], tipo: "sindicancia" | "ipm") {
       p.interessado || p.cliente || "-",
       p.encarregado || "-",
       p.responsavel || "-",
-      formatDate(p.criadoEm || p.dataEntrada),
+      formatDate(p.dataEntrada || p.criadoEm),
       formatDate(prazoReferencia(p)),
       motivoAtraso(p),
     ];

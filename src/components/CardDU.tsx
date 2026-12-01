@@ -137,7 +137,7 @@ const CardDUComponent = ({
 
   const reativarProcesso = async () => {
     if (!onReativarProcesso) return;
-    if (!ehAdmin && !motivoReabertura.trim()) {
+    if (!motivoReabertura.trim()) {
       toast.error("Informe o motivo da reabertura.");
       return;
     }
@@ -398,12 +398,12 @@ const CardDUComponent = ({
             <DialogHeader>
               <DialogTitle>Reabrir Processo {p.numero}</DialogTitle>
               <DialogDescription>
-                {ehAdmin ? "Defina o novo prazo fatal para reabrir o processo." : "Informe o motivo da reabertura e defina o novo prazo fatal."}
+                Informe o motivo da reabertura e defina o novo prazo fatal.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor={`motivo-${p.id}`}>Motivo da reabertura {!ehAdmin ? "*" : ""}</Label>
+                <Label htmlFor={`motivo-${p.id}`}>Motivo da reabertura *</Label>
                 <Textarea id={`motivo-${p.id}`} value={motivoReabertura} onChange={(e) => setMotivoReabertura(e.target.value)} placeholder="Descreva o motivo" rows={3} />
               </div>
               <div className="space-y-1.5">

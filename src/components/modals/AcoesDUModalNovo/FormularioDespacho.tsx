@@ -107,8 +107,14 @@ export function FormularioDespacho({
                   aria-label={LABEL_ACAO[opt]}
                   checked={acaoPrincipal === opt}
                   onChange={() => {
+                    // V-fix F6 — Trocar para DEFESA só esconde o campo de
+                    // prazo (ver seção abaixo); não zera o valor em memória.
+                    // Zerar aqui apagava, ao despachar, o prazo já salvo do
+                    // pedido de subsídios original (dataPrazo é reaproveitado
+                    // como valor "atual" por avancarFluxo quando nenhum
+                    // override é passado) — esvaziando "Data de prazo
+                    // (fluxo)" no CadastroDU após a Resposta Definitiva.
                     setAcaoPrincipal(opt);
-                    if (opt === "DEFESA") setDataPrazo("");
                   }}
                   className="hidden"
                 />

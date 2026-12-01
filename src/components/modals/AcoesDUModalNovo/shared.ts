@@ -75,6 +75,26 @@ export const docRadioClass = (selected: boolean) =>
       : "bg-white text-[#0F172A] border-slate-300 hover:bg-slate-50"
   }`;
 
+// V-fix F5 — Monta um rótulo legível do(s) documento(s) externo(s)
+// (DIEx/Ofício) usado por CHEM/Cmt. Para esse signatário o número não vive
+// em `numeroDocumentoDU` (reservado ao DIEx Simplificado assinado pelo
+// Chefe) — sem isso, as mensagens do chat saíam com o número em branco.
+export const formatarNumeroExterno = (params: {
+  incluiDiexExterno: boolean;
+  numeroDiexExterno: string;
+  incluiOficioExterno: boolean;
+  numeroOficioExterno: string;
+}): string => {
+  const partes: string[] = [];
+  if (params.incluiDiexExterno && params.numeroDiexExterno.trim()) {
+    partes.push(`DIEx nº ${params.numeroDiexExterno.trim()}`);
+  }
+  if (params.incluiOficioExterno && params.numeroOficioExterno.trim()) {
+    partes.push(`Ofício nº ${params.numeroOficioExterno.trim()}`);
+  }
+  return partes.join(" e ");
+};
+
 // Mapeia QUALQUER estado legado para um dos 4 estados ativos do V2.1.
 export const normalizeSituacao = (situacao?: string): SituacaoFluxoDU => {
   switch (situacao) {

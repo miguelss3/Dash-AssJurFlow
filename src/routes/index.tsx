@@ -1148,7 +1148,7 @@ function Index() {
       const novoPrazoFatal = payload?.novoPrazoFatal?.trim() || "";
       const setor = normalizarSetor(processo.setor || processo.tipo);
 
-      if (!ehAdmin && !motivo) {
+      if (!motivo) {
         toast.error("Informe o motivo da reabertura.");
         return;
       }
