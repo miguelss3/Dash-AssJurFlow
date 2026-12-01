@@ -228,8 +228,11 @@ export const DEFAULT_DU_BOARD_COLUMNS: DUBoardColumnSetting[] = [
 
 export const DEFAULT_COLUMN_TABS: ColumnTabSetting[] = [
   {
+    // A aba reúne portarias aguardando assinatura E já assinadas aguardando
+    // entrega — "Portaria Assinada" contradizia o badge "Aguardando
+    // Assinatura" dos cards dentro dela.
     id: "portaria_assinada",
-    label: "Portaria Assinada",
+    label: "Portaria Despachada",
     enabled: true,
     order: 5,
     scope: "PA",
@@ -647,9 +650,14 @@ export function normalizarColumnTabs(
       // V9.8 — "Concluídos" (scope PA) é um nome fixo, não configurável pelo
       // admin: ignora qualquer label antigo salvo (ex.: "Finalizados") para
       // evitar que uma configuração legada sobreviva ao rename.
+      const labelSalvo = String(base.label || "").trim();
       const label = scope === "PA" && id === "concluidos"
         ? "Concluídos"
-        : (String(base.label || "").trim() || fallbackItem?.label || id);
+        // Rótulo padrão antigo salvo nos Ajustes migra para o novo; um nome
+        // personalizado pelo admin é mantido.
+        : scope === "PA" && id === "portaria_assinada" && labelSalvo === "Portaria Assinada"
+          ? (fallbackItem?.label || labelSalvo)
+          : (labelSalvo || fallbackItem?.label || id);
       const enabled = base.enabled !== false;
       const order = Number.isFinite(Number(base.order)) ? Number(base.order) : (index + 1) * 10;
 

@@ -359,6 +359,32 @@ function diferencaDiasDataCivil(inicioISO: string, fimISO: string): number | und
   }
 }
 
+// ---------------------------------------------------------------------------
+// Prorrogações de PA seguem a mesma convenção do prazo inicial: o dia de
+// início conta como dia 1. A prorrogação começa no dia SEGUINTE ao fim do
+// prazo anterior (não no mesmo dia — senão os dois períodos se sobrepõem) e
+// termina em início + dias − 1. Ex.: prazo até 31/12 + 20 dias → 01/01 a 20/01.
+// ---------------------------------------------------------------------------
+export function inicioProrrogacaoPA(fimPrazoAnterior: string | undefined | null): string | undefined {
+  const fim = normalizarDataPrazoPA(fimPrazoAnterior);
+  return fim ? adicionarDiasDataCivil(fim, 1) : undefined;
+}
+
+export function fimProrrogacaoPA(inicio: string | undefined | null, dias: number): string | undefined {
+  const base = normalizarDataPrazoPA(inicio);
+  return base ? adicionarDiasDataCivil(base, Math.max(1, dias) - 1) : undefined;
+}
+
+// Dias da prorrogação pelo intervalo (inclusivo). `undefined` se alguma data
+// faltar ou se o fim for anterior ao início.
+export function diasProrrogacaoPA(inicio: string | undefined | null, fim: string | undefined | null): number | undefined {
+  const a = normalizarDataPrazoPA(inicio);
+  const b = normalizarDataPrazoPA(fim);
+  if (!a || !b) return undefined;
+  const diferenca = diferencaDiasDataCivil(a, b);
+  return typeof diferenca === "number" && diferenca >= 0 ? diferenca + 1 : undefined;
+}
+
 export function calcularFaixasProrrogacaoPA(params: {
   tipoPA?: string | null;
   dataInicioPrazo?: string | null;
@@ -392,15 +418,20 @@ export function calcularFaixasProrrogacaoPA(params: {
     const inicioInformado = normalizarDataPrazoPA(item?.inicio || undefined);
     const fimInformado = normalizarDataPrazoPA(item?.fim || undefined);
 
-    const inicio = inicioInformado || fimAnterior;
-    let fim = fimInformado || adicionarDiasDataCivil(inicio, diasPadrao) || inicio;
+    // Registros antigos gravavam o início no próprio dia em que o prazo
+    // anterior terminava; esses são lidos como começando no dia seguinte.
+    const inicio = inicioInformado && inicioInformado !== fimAnterior
+      ? inicioInformado
+      : inicioProrrogacaoPA(fimAnterior) || fimAnterior;
 
     let dias = diasPadrao;
-    const diasPeloIntervalo = diferencaDiasDataCivil(inicio, fim);
-    if (typeof diasPeloIntervalo === "number" && daysPeloIntervaloValido(diasPeloIntervalo)) {
+    let fim = fimInformado;
+    const diasPeloIntervalo = diasProrrogacaoPA(inicio, fim);
+    if (fim && diasPeloIntervalo !== undefined) {
       dias = diasPeloIntervalo;
     } else {
-      fim = adicionarDiasDataCivil(inicio, dias) || fim;
+      fim = fimProrrogacaoPA(inicio, dias) || inicio;
+      dias = Math.max(1, dias);
     }
 
     fimAnterior = fim;
@@ -409,8 +440,38 @@ export function calcularFaixasProrrogacaoPA(params: {
   }, []);
 }
 
-function daysPeloIntervaloValido(valor: number): boolean {
-  return Number.isFinite(valor) && valor >= 0;
+// Validação para as telas de edição: devolve a mensagem do primeiro problema
+// encontrado (fim antes do início, ou início antes do fim do prazo anterior),
+// ou `null` se estiver tudo coerente.
+export function validarProrrogacoesPA(params: {
+  tipoPA?: string | null;
+  dataInicioPrazo?: string | null;
+  dataAssinatura?: string | null;
+  prorrogacoes?: ProrrogacaoPA[] | null;
+}, configuracao?: Partial<ProcessualDeadlineSettings> | null): string | null {
+  const itens = Array.isArray(params.prorrogacoes) ? params.prorrogacoes : [];
+  const faixas = calcularFaixasProrrogacaoPA(params, configuracao);
+  const dataBase =
+    normalizarDataPrazoPA(params.dataInicioPrazo)
+    || (ehConselhoPA(params.tipoPA) ? normalizarDataPrazoPA(params.dataAssinatura) : undefined);
+  let fimAnterior = dataBase
+    ? adicionarDiasDataCivil(dataBase, obterRegraPrazoPA(params.tipoPA, configuracao).diasIniciais - 1)
+    : undefined;
+
+  for (let i = 0; i < itens.length; i++) {
+    const inicio = normalizarDataPrazoPA(itens[i]?.inicio || undefined);
+    const fim = normalizarDataPrazoPA(itens[i]?.fim || undefined);
+    const rotulo = `Prorrogação ${i + 1}`;
+
+    if (inicio && fim && fim < inicio) {
+      return `${rotulo}: a data final (${formatarData(fim)}) é anterior à data de início (${formatarData(inicio)}).`;
+    }
+    if (inicio && fimAnterior && inicio < fimAnterior) {
+      return `${rotulo}: começa em ${formatarData(inicio)}, antes do fim do prazo anterior (${formatarData(fimAnterior)}).`;
+    }
+    fimAnterior = faixas[i]?.fim ?? fim ?? fimAnterior;
+  }
+  return null;
 }
 
 export function calcularPrazoFinalPA(params: {

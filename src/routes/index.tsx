@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dialog";
 import { useProcessos } from "@/hooks/useProcessos";
 import { useProcessosStats } from "@/hooks/useProcessosStats";
+import { waitForPendingWrites } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { useSiteSettings } from "@/hooks/useSiteSettings";
 import { useFeriasMilitares } from "@/hooks/useFeriasMilitares";
 import { useComandoAssJur } from "@/hooks/useComandoAssJur";
@@ -250,6 +252,31 @@ function Index() {
   // Fonte única das contagens históricas do servidor — compartilhada entre
   // Dashboard e Estatisticas para não duplicar as mesmas consultas getCountFromServer.
   const statsServidor = useProcessosStats(souDelegadoAtivo);
+  // Os ativos vêm do listener em tempo real, mas os concluídos são uma
+  // contagem do servidor (refresh a cada 60s). Ao reabrir/finalizar um
+  // processo, os ativos mudavam na hora e os concluídos ficavam velhos —
+  // o reaberto era contado duas vezes (ativo + concluído) até o próximo
+  // refresh. Reconta assim que o conjunto de ativos muda, depois que a
+  // escrita foi confirmada pelo servidor (senão a contagem ainda vem velha).
+  const chaveAtivos = useMemo(
+    () => processos.filter((p) => p.status !== "concluido").map((p) => p.id).sort().join(","),
+    [processos],
+  );
+  const chaveAtivosAnteriorRef = useRef<string | null>(null);
+  const { refresh: recontarStatsServidor } = statsServidor;
+  useEffect(() => {
+    if (loadingProcessos) return;
+    const anterior = chaveAtivosAnteriorRef.current;
+    chaveAtivosAnteriorRef.current = chaveAtivos;
+    if (anterior === null || anterior === chaveAtivos) return;
+    let cancelado = false;
+    void waitForPendingWrites(db).then(() => {
+      if (!cancelado) recontarStatsServidor();
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [chaveAtivos, loadingProcessos, recontarStatsServidor]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Processo | null>(null);
   const [defaultStatus, setDefaultStatus] = useState<StatusProcesso>("novo");

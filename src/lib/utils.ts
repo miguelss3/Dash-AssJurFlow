@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { LABEL_SITUACAO_CONSELHO } from "@/types/processo";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -58,7 +59,10 @@ export function getBadgeSituacaoDUContextual(params: {
   return getBadgeSituacaoDU(params.situacaoFluxo);
 }
 
+// Estados do Conselho usam o mesmo rótulo do modal de ações; sem eles aqui,
+// o badge caía no fallback e mostrava o código cru ("Envio ath").
 const BADGE_SITUACAO_PA: Record<string, string> = {
+  ...LABEL_SITUACAO_CONSELHO,
   FAZENDO_PORTARIA: "Fazendo Portaria",
   ASSINANDO_PORTARIA: "Aguardando Assinatura da Portaria",
   AGUARDANDO_ENTREGA: "Aguardando Entrega ao Encarregado",

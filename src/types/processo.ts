@@ -25,7 +25,7 @@ export type SituacaoFluxoPA =
   | "FINALIZADO";
 
 export const LABEL_SITUACAO_PA: Record<SituacaoFluxoPA, string> = {
-  FAZENDO_PORTARIA: "Portaria Confeccionada",
+  FAZENDO_PORTARIA: "Fazendo Portaria",
   ASSINANDO_PORTARIA: "Aguardando Assinatura da Portaria",
   AGUARDANDO_ENTREGA: "Aguardando Entrega ao Encarregado",
   COM_ENCARREGADO: "Com o Encarregado",
@@ -51,9 +51,9 @@ export type SituacaoFluxoConselho =
   | "FINALIZADO";
 
 export const LABEL_SITUACAO_CONSELHO: Record<SituacaoFluxoConselho, string> = {
-  FAZENDO_PORTARIA: "Portaria Confeccionada",
+  FAZENDO_PORTARIA: "Fazendo Portaria",
   ASSINANDO_PORTARIA: "Aguardando Assinatura da Portaria",
-  COM_CONSELHO: "Em Andamento (Com o Conselho)",
+  COM_CONSELHO: "Com o Conselho",
   AGUARDANDO_DESPACHO_PRORROGACAO: "Aguardando Despacho (Prorrogação)",
   TRIAGEM_AUTOS: "Triagem dos Autos Concluídos",
   FAZENDO_RESPOSTA_RECURSO: "Elaborando Resposta a Recurso",

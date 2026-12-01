@@ -12,7 +12,15 @@ import { collection, addDoc, updateDoc, doc, Timestamp, setDoc, getDoc, query, w
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
-import { calcularFaixasProrrogacaoPA, calcularPrazoFinalPA, dataCivilAtual } from "@/lib/prazo";
+import {
+  calcularFaixasProrrogacaoPA,
+  calcularPrazoFinalPA,
+  dataCivilAtual,
+  diasProrrogacaoPA,
+  fimProrrogacaoPA,
+  inicioProrrogacaoPA,
+  validarProrrogacoesPA,
+} from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import {
   DEFAULT_ASSUNTOS_PA_SINDICANCIA,
@@ -76,26 +84,6 @@ const toDataCivil = (valor: string): string => {
   const texto = (valor || "").trim();
   const prefixo = texto.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
   return prefixo || "";
-};
-
-const somarDias = (dataISO: string, dias: number): string => {
-  const base = toDataCivil(dataISO);
-  if (!base) return "";
-  const data = new Date(`${base}T00:00:00`);
-  if (Number.isNaN(data.getTime())) return "";
-  data.setDate(data.getDate() + dias);
-  return data.toISOString().slice(0, 10);
-};
-
-const diferencaDias = (inicioISO: string, fimISO: string): number => {
-  const inicio = toDataCivil(inicioISO);
-  const fim = toDataCivil(fimISO);
-  if (!inicio || !fim) return 0;
-  const dataInicio = new Date(`${inicio}T00:00:00`);
-  const dataFim = new Date(`${fim}T00:00:00`);
-  if (Number.isNaN(dataInicio.getTime()) || Number.isNaN(dataFim.getTime())) return 0;
-  const msDia = 24 * 60 * 60 * 1000;
-  return Math.max(0, Math.round((dataFim.getTime() - dataInicio.getTime()) / msDia));
 };
 
 const isConselhoPA = (tipo: string) => tipo === "Conselho de Disciplina" || tipo === "Conselho de Justificação";
@@ -260,19 +248,20 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
       if (campo === "dias") {
         const dias = Math.max(0, Math.trunc(Number(valor) || 0));
         item.dias = dias;
-        if (toDataCivil(item.inicio)) item.fim = somarDias(item.inicio, dias);
+        if (toDataCivil(item.inicio)) item.fim = fimProrrogacaoPA(item.inicio, dias) || item.fim;
       }
 
       if (campo === "inicio") {
         item.inicio = toDataCivil(valor);
-        if (item.inicio) item.fim = somarDias(item.inicio, item.dias || 0);
+        if (item.inicio) item.fim = fimProrrogacaoPA(item.inicio, item.dias || 0) || item.fim;
       }
 
+      // Fim antes do início não zera os dias aqui: o salvamento recusa com
+      // mensagem (validarProrrogacoesPA) em vez de gravar "+0 dias".
       if (campo === "fim") {
         item.fim = toDataCivil(valor);
-        if (toDataCivil(item.inicio) && toDataCivil(item.fim)) {
-          item.dias = diferencaDias(item.inicio, item.fim);
-        }
+        const dias = diasProrrogacaoPA(item.inicio, item.fim);
+        if (dias !== undefined) item.dias = dias;
       }
 
       copia[index] = item;
@@ -283,13 +272,14 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
   const adicionarProrrogacaoEditavel = () => {
     setProrrogacoesEditaveis((atual) => {
       const ultimaFim = atual.length > 0 ? toDataCivil(atual[atual.length - 1].fim) : "";
+      const inicio = inicioProrrogacaoPA(ultimaFim) || "";
       return [
         ...atual,
         {
           dias: 20,
           doc: "",
-          inicio: ultimaFim,
-          fim: ultimaFim ? somarDias(ultimaFim, 20) : "",
+          inicio,
+          fim: fimProrrogacaoPA(inicio, 20) || "",
         },
       ];
     });
@@ -350,6 +340,19 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
     if (isConselhoPASelecionado && !omPresidenteConselho.trim()) {
       toast.error("Informe a OM do Presidente do Conselho.");
       return;
+    }
+
+    if (processo?.id && usaPortariaPA(tipoPA)) {
+      const erroProrrogacoes = validarProrrogacoesPA({
+        tipoPA,
+        dataInicioPrazo: toDataCivil(dataInicioPrazoPA) || processo.dataInicioPrazo,
+        dataAssinatura: processo.dataAssinatura,
+        prorrogacoes: prorrogacoesEditaveis,
+      });
+      if (erroProrrogacoes) {
+        toast.error(erroProrrogacoes);
+        return;
+      }
     }
 
     if (!processo?.id) {

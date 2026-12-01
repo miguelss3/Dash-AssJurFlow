@@ -33,7 +33,7 @@ import { toast } from "sonner";
 import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, updateDoc, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
-import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, formatarData, diasRestantes, nivelUrgenciaPA, foiConcluidoForaDoPrazo, dataCivilAtual } from "@/lib/prazo";
+import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, formatarData, diasRestantes, nivelUrgenciaPA, foiConcluidoForaDoPrazo, dataCivilAtual, ehConselhoPA } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import { getBadgeSituacaoPA } from "@/lib/utils";
 import { DetalhesModalPA } from "./DetalhesModalPA";
@@ -596,7 +596,7 @@ const CardPAComponent = ({
               <p className="flex items-center gap-1 text-purple-700 font-semibold"><User className="w-3 h-3" /> Assessor: {p.responsavel}</p>
             )}
             {p.encarregado && (
-              <p className="flex items-center gap-1 text-purple-700 font-medium"><User className="w-3 h-3" /> <strong>Encarregado:</strong> {p.encarregado}</p>
+              <p className="flex items-center gap-1 text-purple-700 font-medium"><User className="w-3 h-3" /> <strong>{ehConselhoPA(p.tipoPA) ? "Presidente" : "Encarregado"}:</strong> {p.encarregado}</p>
             )}
           </div>
 

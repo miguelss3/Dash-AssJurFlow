@@ -19,7 +19,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { dataCivilAtual } from "@/lib/prazo";
+import { dataCivilAtual, fimProrrogacaoPA, inicioProrrogacaoPA } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -211,7 +211,7 @@ export function AcoesConselhoModalV4({
                   type="text"
                   value={memoriaAthInput}
                   onChange={(e) => setMemoriaAthInput(e.target.value)}
-                  placeholder="Ex: Memória ATH nº 12/2026"
+                  placeholder="Ex: nº 12/2026"
                   disabled={!!memoriaSalva}
                 />
                 {memoriaSalva && (
@@ -225,7 +225,9 @@ export function AcoesConselhoModalV4({
                 disabled={salvando || !memoriaAthInput.trim()}
                 className={PRIMARY_BTN}
                 onClick={() => {
-                  const memoria = memoriaAthInput.trim();
+                  // O histórico já escreve "Memória ATH:" — tira o prefixo se o
+                  // assessor também digitou, para não sair duplicado.
+                  const memoria = memoriaAthInput.trim().replace(/^mem[óo]ria\s+ath\s*:?\s*/i, "");
                   if (!memoria) {
                     toast.error("Informe o número da Memória ATH.");
                     return;
@@ -286,8 +288,10 @@ export function AcoesConselhoModalV4({
                     toast.error("A data de assinatura não pode estar no futuro.");
                     return;
                   }
+                  // O dia de início conta como dia 1 (mesma regra de
+                  // calcularPrazoFinalPA): assinatura 30/11 → 01/12 a 30/12.
                   const dataInicioPrazo = somarDiasISO(dataAssinatura, 1);
-                  const prazoFatal = somarDiasISO(dataInicioPrazo, 30);
+                  const prazoFatal = somarDiasISO(dataInicioPrazo, 30 - 1);
                   if (!dataInicioPrazo || !prazoFatal) {
                     toast.error("Não foi possível calcular o prazo a partir da data informada.");
                     return;
@@ -456,9 +460,12 @@ export function AcoesConselhoModalV4({
                     toast.error("Preencha número e data do BAR/Despacho.");
                     return;
                   }
+                  // A prorrogação começa no dia seguinte ao prazo vigente
+                  // (31/12 + 20 dias → 01/01 a 20/01), sem sobrepor o último dia.
                   const baseStr = prazoFatalAtual || dataInicioPrazoAtual || "";
-                  const novoPrazoFatal = somarDiasISO(baseStr, 20);
-                  if (!novoPrazoFatal) {
+                  const inicioProrrogacao = inicioProrrogacaoPA(baseStr);
+                  const novoPrazoFatal = fimProrrogacaoPA(inicioProrrogacao, 20);
+                  if (!inicioProrrogacao || !novoPrazoFatal) {
                     toast.error("Não foi possível calcular o novo prazo fatal.");
                     return;
                   }
@@ -467,7 +474,7 @@ export function AcoesConselhoModalV4({
                     doc: numBar,
                     em: new Date().toISOString(),
                     por: autorMilitar,
-                    inicio: prazoFatalAtual || undefined,
+                    inicio: inicioProrrogacao,
                     fim: novoPrazoFatal,
                   };
                   void avancarFluxo(

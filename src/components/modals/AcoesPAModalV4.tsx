@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { addDoc, collection, doc, getDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { calcularPrazoDiligenciaComplementar, dataCivilAtual, formatarData, obterRegraPrazoPA } from "@/lib/prazo";
+import { calcularPrazoDiligenciaComplementar, dataCivilAtual, fimProrrogacaoPA, formatarData, obterRegraPrazoPA } from "@/lib/prazo";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -276,7 +276,7 @@ export function AcoesPAModalV4({
         : [];
 
       const { diasProrrogacao } = obterRegraPrazoPA(tipoPA, siteSettings);
-      const novoFim = somarDiasISO(dataInicioProrrogacao, diasProrrogacao);
+      const novoFim = fimProrrogacaoPA(dataInicioProrrogacao, diasProrrogacao) || dataInicioProrrogacao;
 
       const novaProrrogacao = {
         doc: docProrrogacao.trim(),
@@ -327,7 +327,7 @@ export function AcoesPAModalV4({
         : [];
 
       const { diasProrrogacao } = obterRegraPrazoPA(tipoPA, siteSettings);
-      const novoFim = somarDiasISO(dataInicioProrrogacaoMPM, diasProrrogacao);
+      const novoFim = fimProrrogacaoPA(dataInicioProrrogacaoMPM, diasProrrogacao) || dataInicioProrrogacaoMPM;
 
       const novaProrrogacao = {
         doc: "Manifestação do MPM",
@@ -530,7 +530,7 @@ export function AcoesPAModalV4({
                     {(() => {
                       const dias = obterRegraPrazoPA(tipoPA, siteSettings).diasProrrogacao;
                       return dataInicioProrrogacao
-                        ? `Data final: ${formatarData(somarDiasISO(dataInicioProrrogacao, dias))} (+${dias} dias, automático)`
+                        ? `Data final: ${formatarData(fimProrrogacaoPA(dataInicioProrrogacao, dias))} (+${dias} dias, automático)`
                         : `Data final calculada automaticamente (+${dias} dias a partir da data inicial)`;
                     })()}
                   </p>

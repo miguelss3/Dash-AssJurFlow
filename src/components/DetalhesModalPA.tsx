@@ -21,7 +21,7 @@ import {
 import { doc, updateDoc, addDoc, collection } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { toast } from "sonner";
-import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, calcularPrazoFinalPA, diasRestantes, formatarData } from "@/lib/prazo";
+import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, calcularPrazoFinalPA, diasProrrogacaoPA, diasRestantes, ehConselhoPA, formatarData, validarProrrogacoesPA } from "@/lib/prazo";
 import { getBadgeSituacaoPA } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import type { SiteSettings } from "@/types/siteSettings";
@@ -219,7 +219,21 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
           fim: p.fim || undefined,
           dias: p.dias.trim() ? Math.max(0, Math.trunc(Number(p.dias))) : undefined,
         }))
-        .filter((p) => p.doc.length > 0);
+        .filter((p) => p.doc.length > 0)
+        // Com início e fim preenchidos, os dias saem do intervalo — senão
+        // um "Dias" desatualizado ficaria gravado ao lado das datas.
+        .map((p) => ({ ...p, dias: diasProrrogacaoPA(p.inicio, p.fim) ?? p.dias }));
+
+      const erroProrrogacoes = validarProrrogacoesPA({
+        tipoPA: processo.tipoPA,
+        dataInicioPrazo: processo.dataInicioPrazo,
+        dataAssinatura: processo.dataAssinatura,
+        prorrogacoes: prorrogacoesLimpas,
+      });
+      if (erroProrrogacoes) {
+        toast.error(erroProrrogacoes);
+        return;
+      }
 
       // V9.24 — Recalcula o prazo fatal a partir das prorrogações editadas,
       // igual ao CadastroPA — senão prazoFatal fica dessincronizado do que
@@ -418,7 +432,7 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
               <h4 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Informações Gerais</h4>
               <InfoRow icon={User} label="Parte / Cliente" value={processo.cliente} />
               <InfoRow icon={FileText} label="Tipo PA" value={processo.tipoPA} />
-              <InfoRow icon={User} label="Encarregado" value={processo.encarregado} />
+              <InfoRow icon={User} label={ehConselhoPA(processo.tipoPA) ? "Presidente" : "Encarregado"} value={processo.encarregado} />
               <InfoRow icon={User} label="Responsável" value={processo.responsavel} />
             </div>
 

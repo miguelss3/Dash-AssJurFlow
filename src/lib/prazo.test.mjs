@@ -6,7 +6,68 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { format } from "date-fns";
-import { mesAtualLocal } from "./prazo.ts";
+import {
+  calcularFaixasProrrogacaoPA,
+  calcularPrazoFinalPA,
+  mesAtualLocal,
+  validarProrrogacoesPA,
+} from "./prazo.ts";
+
+// Prazos de Conselho: dia de início = dia 1; prorrogação começa no dia
+// seguinte ao fim do prazo anterior.
+const CONSELHO = "Conselho de Disciplina";
+
+test("Conselho: assinatura 30/11 → início 01/12 → fatal 30/12 (30 dias corridos)", () => {
+  assert.equal(calcularPrazoFinalPA({ tipoPA: CONSELHO, dataInicioPrazo: "2026-12-01" }), "2026-12-30");
+});
+
+test("Prorrogação sem datas começa no dia seguinte ao prazo anterior", () => {
+  const [faixa] = calcularFaixasProrrogacaoPA({
+    tipoPA: CONSELHO,
+    dataInicioPrazo: "2026-12-02", // prazo inicial até 31/12
+    prorrogacoes: [{ dias: 20 }],
+  });
+  assert.deepEqual(faixa, { dias: 20, inicio: "2027-01-01", fim: "2027-01-20" });
+});
+
+test("Registro antigo com início = último dia do prazo anterior é lido sem sobreposição", () => {
+  const [faixa] = calcularFaixasProrrogacaoPA({
+    tipoPA: CONSELHO,
+    dataInicioPrazo: "2026-12-02",
+    prorrogacoes: [{ dias: 20, inicio: "2026-12-31", fim: "2027-01-20" }],
+  });
+  assert.deepEqual(faixa, { dias: 20, inicio: "2027-01-01", fim: "2027-01-20" });
+});
+
+test("Prorrogação com fim antes do início é recusada (não vira +0 dias)", () => {
+  const erro = validarProrrogacoesPA({
+    tipoPA: CONSELHO,
+    dataInicioPrazo: "2026-12-02",
+    prorrogacoes: [{ dias: 20, inicio: "2027-01-01", fim: "2026-12-20" }],
+  });
+  assert.match(erro ?? "", /anterior à data de início/);
+});
+
+test("Prorrogação que começa antes do fim do prazo anterior é recusada", () => {
+  const erro = validarProrrogacoesPA({
+    tipoPA: CONSELHO,
+    dataInicioPrazo: "2026-12-02",
+    prorrogacoes: [{ dias: 20, inicio: "2026-12-20", fim: "2027-01-08" }],
+  });
+  assert.match(erro ?? "", /antes do fim do prazo anterior/);
+});
+
+test("Prorrogações coerentes passam na validação", () => {
+  const erro = validarProrrogacoesPA({
+    tipoPA: CONSELHO,
+    dataInicioPrazo: "2026-12-02",
+    prorrogacoes: [
+      { dias: 20, inicio: "2027-01-01", fim: "2027-01-20" },
+      { dias: 20, inicio: "2027-01-21", fim: "2027-02-09" },
+    ],
+  });
+  assert.equal(erro, null);
+});
 
 // Dias do mês representativos: início, meio, fim (incl. mês bissexto e
 // virada de ano) — cobre os casos onde um bug de "mês anterior" apareceria.
