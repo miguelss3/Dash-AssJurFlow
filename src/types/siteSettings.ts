@@ -208,7 +208,7 @@ export const DEFAULT_DU_BOARD_COLUMNS: DUBoardColumnSetting[] = [
   // 3ª configurável: Aguardando Resposta.
   {
     id: "aguardando_distribuicao",
-    label: "📥 Aguardando Distribuicao",
+    label: "📥 Aguardando Distribuição",
     enabled: true,
     order: 10,
   },

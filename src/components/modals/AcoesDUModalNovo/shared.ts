@@ -3,6 +3,19 @@
 // fluxo DU (V2.1). Mantém o arquivo principal magro e consistente.
 // ---------------------------------------------------------------------------
 
+import { ehDiaUtil } from "@/lib/prazo";
+
+// V-fix F20 — Aviso (não bloqueante) quando o prazo escolhido cai num fim de
+// semana ou feriado nacional. Antes o sistema aceitava a data sem nenhum
+// sinal, mesmo sendo óbvio que ninguém vai responder num domingo.
+export const AVISO_PRAZO_NAO_UTIL_CLASS =
+  "mt-1.5 text-[11px] font-semibold text-amber-700 flex items-center gap-1";
+
+export const avisoPrazoNaoUtil = (dataISO: string): string | null => {
+  if (!dataISO.trim() || ehDiaUtil(dataISO)) return null;
+  return "⚠️ Essa data cai num fim de semana ou feriado nacional.";
+};
+
 export type SituacaoFluxoDU =
   | "MESA_ASSESSOR"
   | "CHEFIA_DILIGENCIA"

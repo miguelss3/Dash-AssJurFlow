@@ -1,9 +1,11 @@
 import { CalendarIcon } from "lucide-react";
 import {
   AssinaturaDestino,
+  AVISO_PRAZO_NAO_UTIL_CLASS,
   DOC_INPUT_CLASS,
   DOC_LABEL_CLASS,
   LABEL_ASSINATURA_DESTINO,
+  avisoPrazoNaoUtil,
   docContainerClass,
   docRadioClass,
 } from "./shared";
@@ -104,6 +106,9 @@ export function VigiliaSPED({
               onChange={(e) => setDataPrazo(e.target.value)}
               className={DOC_INPUT_CLASS}
             />
+            {avisoPrazoNaoUtil(dataPrazo) && (
+              <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+            )}
           </section>
         )}
       </article>

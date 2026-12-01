@@ -13,7 +13,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
-import { dataCivilAtual, diaUtilAnteriorOuIgual } from "@/lib/prazo";
+import { dataCivilAtual, diaUtilAnteriorOuIgual, ehDiaUtil, formatarData } from "@/lib/prazo";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
@@ -293,6 +293,40 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         notificacaoAdminDescricao: "Novo processo DU aguardando distribuição.",
       };
 
+      // V-fix F19 — Em vez da mensagem genérica "Dados do processo
+      // atualizados.", monta a lista real dos campos que mudaram (comparando
+      // com o que veio em `processo`) para o histórico/chat dizer o que foi
+      // alterado de fato.
+      const camposAlterados: string[] = [];
+      const compararTexto = (label: string, antigo: string, novo: string) => {
+        const a = (antigo || "").trim();
+        const n = (novo || "").trim();
+        if (a !== n) camposAlterados.push(`${label}: "${a || "(vazio)"}" → "${n || "(vazio)"}"`);
+      };
+      const compararData = (label: string, antigo: string, novo: string) => {
+        const a = (antigo || "").trim();
+        const n = (novo || "").trim();
+        if (a === n) return;
+        const fmt = (v: string) => (v ? formatarData(v) : "(vazio)");
+        camposAlterados.push(`${label}: ${fmt(a)} → ${fmt(n)}`);
+      };
+      const compararBooleano = (label: string, antigo: boolean, novo: boolean) => {
+        if (Boolean(antigo) !== Boolean(novo)) {
+          camposAlterados.push(`${label}: ${antigo ? "Sim" : "Não"} → ${novo ? "Sim" : "Não"}`);
+        }
+      };
+
+      if (processo?.id) {
+        compararTexto("Número", processo.numero || "", numeroProcesso.trim());
+        compararTexto("Parte", processo.cliente || "", parte.trim());
+        compararTexto("Assunto", processo.tipoAcao || "", assunto.trim());
+        compararData("Data de entrada", processo.dataEntrada || "", dataEntrada);
+        compararTexto("Origem", processo.origemDU || "", origemDU);
+        compararTexto("Seção", processo.secaoDU || "", secaoDU);
+        compararBooleano("MS/Urgente", processo.isMS || false, isMS);
+        compararData("Prazo fatal", processo.prazoFatal || "", prazoFatalDU);
+      }
+
       if (processo?.id) {
         const numeroSaidaNormalizado = duNumeroSaida.trim();
         const numeroRecebidoNormalizado = duNumeroRecebido.trim();
@@ -300,6 +334,11 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         const dataPrazoNormalizada = duDataPrazoFluxo.trim();
         const pedidoAtual = processo.pedidoSubsidios || {};
         const respostaAtual = processo.respostaDU || {};
+
+        compararData("Data de prazo (fluxo)", pedidoAtual.dataPrazo || pedidoAtual.prazoResposta || "", dataPrazoNormalizada);
+        compararTexto("Nº envio/saída", pedidoAtual.numeroSaida || pedidoAtual.numeroDiex || "", numeroSaidaNormalizado);
+        compararTexto("Nº documento recebido", pedidoAtual.numeroRecebido || respostaAtual.numeroRecebido || "", numeroRecebidoNormalizado);
+        compararTexto("Nº documento final", pedidoAtual.numeroDocFinal || respostaAtual.numeroOficio || "", numeroDocFinalNormalizado);
 
         dados.pedidoSubsidios = {
           ...pedidoAtual,
@@ -320,7 +359,9 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
 
       if (processo?.id) {
         const processoRef = doc(db, "processos", processo.id);
-        const msgAtualizacao = "Dados do processo atualizados.";
+        const msgAtualizacao = camposAlterados.length > 0
+          ? `Dados do processo atualizados: ${camposAlterados.join("; ")}.`
+          : "Dados do processo atualizados (sem alterações nos campos monitorados).";
 
         // V3.13 — BUG GRAVE: `status`/`finalizado` aqui em cima são os valores
         // de CADASTRO NOVO ("Aguardando Distribuição" / false). Antes dessa
@@ -513,6 +554,11 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
             <div className="space-y-2">
               <Label htmlFor="prazoFatalDU">Prazo Fatal</Label>
               <Input id="prazoFatalDU" type="date" value={prazoFatalDU} onChange={(e) => setPrazoFatalDU(e.target.value)} />
+              {prazoFatalDU.trim() && !ehDiaUtil(prazoFatalDU) && (
+                <p className="text-[11px] font-semibold text-amber-700">
+                  ⚠️ Essa data cai num fim de semana ou feriado nacional.
+                </p>
+              )}
             </div>
           </div>
 
@@ -524,6 +570,11 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
                 <div className="space-y-2">
                   <Label htmlFor="duDataPrazoFluxo">Data de prazo (fluxo)</Label>
                   <Input id="duDataPrazoFluxo" type="date" value={duDataPrazoFluxo} onChange={(e) => setDuDataPrazoFluxo(e.target.value)} />
+                  {duDataPrazoFluxo.trim() && !ehDiaUtil(duDataPrazoFluxo) && (
+                    <p className="text-[11px] font-semibold text-amber-700">
+                      ⚠️ Essa data cai num fim de semana ou feriado nacional.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="duNumeroSaida">Nº envio/saída</Label>

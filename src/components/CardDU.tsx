@@ -35,7 +35,7 @@ import { toast } from "sonner";
 import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
-import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo } from "@/lib/prazo";
+import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo, dataCivilAtual, ehDiaUtil } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { gerarResumoDU } from "@/lib/resumoProcesso";
@@ -148,12 +148,24 @@ const CardDUComponent = ({
       toast.error("Informe o novo prazo fatal.");
       return;
     }
+    // V-fix F18/F20 — Mesma validação client-side que o CardPA já tinha:
+    // sem isso, só o handler no servidor rejeitava um prazo no passado, e
+    // como esse handler apenas mostrava o toast e retornava (sem lançar
+    // erro), o modal fechava como se tivesse dado certo — forçando reabrir
+    // o modal do zero pra tentar de novo.
+    if (novoPrazoFatal < dataCivilAtual()) {
+      toast.error("O novo prazo fatal não pode estar no passado.");
+      return;
+    }
     try {
       setReativando(true);
       await Promise.resolve(onReativarProcesso(p.id, { motivo: motivoReabertura.trim(), novoPrazoFatal }));
       setModalReativar(false);
       setMotivoReabertura("");
       setNovoPrazoFatal("");
+    } catch {
+      // Erro já reportado via toast dentro do handler; mantém o modal
+      // aberto para o usuário corrigir e tentar de novo.
     } finally {
       setReativando(false);
     }
@@ -230,7 +242,7 @@ const CardDUComponent = ({
         {p.isMS && (
           <div className="-mx-4 -mt-4 mb-3 px-4 py-2 bg-red-700 text-red-50 border-b border-red-800 rounded-t-md">
             <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.14em]">
-              <AlertCircle className="w-3.5 h-3.5" /> Mandado de Seguranca / Urgente
+              <AlertCircle className="w-3.5 h-3.5" /> Mandado de Segurança / Urgente
             </div>
           </div>
         )}
@@ -408,7 +420,12 @@ const CardDUComponent = ({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`prazo-fatal-${p.id}`}>Novo prazo fatal *</Label>
-                <Input id={`prazo-fatal-${p.id}`} type="date" value={novoPrazoFatal} onChange={(e) => setNovoPrazoFatal(e.target.value)} />
+                <Input id={`prazo-fatal-${p.id}`} type="date" min={dataCivilAtual()} value={novoPrazoFatal} onChange={(e) => setNovoPrazoFatal(e.target.value)} />
+                {novoPrazoFatal.trim() && !ehDiaUtil(novoPrazoFatal) && (
+                  <p className="text-[11px] font-semibold text-amber-700">
+                    ⚠️ Essa data cai num fim de semana ou feriado nacional.
+                  </p>
+                )}
               </div>
             </div>
             <DialogFooter>

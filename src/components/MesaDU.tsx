@@ -97,7 +97,7 @@ export function MesaDU({
   );
 
   const duColunaAguardandoDistribuicao = useMemo(
-    () => duBoardColumns.find((c) => c.id === "aguardando_distribuicao")?.label || "📥 Aguardando Distribuicao",
+    () => duBoardColumns.find((c) => c.id === "aguardando_distribuicao")?.label || "📥 Aguardando Distribuição",
     [duBoardColumns],
   );
 

@@ -1168,7 +1168,7 @@ function Index() {
 
       const mensagens: string[] = ["Processo reaberto."];
       if (motivo) mensagens.push(`Motivo: ${motivo}.`);
-      if (novoPrazoFatal) mensagens.push(`Novo prazo fatal: ${novoPrazoFatal}.`);
+      if (novoPrazoFatal) mensagens.push(`Novo prazo fatal: ${formatarData(novoPrazoFatal)}.`);
       const msgHistorico = mensagens.join(" ");
 
       // V3.15 — Snapshot fiel (direto do Firestore) de como o processo
