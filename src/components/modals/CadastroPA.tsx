@@ -783,9 +783,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
-                {(!processo || !numeroProcesso.trim()) && (
-                  <BotaoGerarReferencia setor="PA" onGerar={setNumeroProcesso} disabled={loading} />
-                )}
+                <BotaoGerarReferencia setor="PA" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
               </div>
               <Input id="numeroProcesso" value={numeroProcesso} onChange={(e) => setNumeroProcesso(e.target.value)} placeholder="Ex: Portaria Nr 12/2026" />
             </div>

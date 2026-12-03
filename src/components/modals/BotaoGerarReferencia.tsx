@@ -12,6 +12,9 @@ interface Props {
   setor: "DU" | "PA";
   onGerar: (referencia: string) => void;
   disabled?: boolean;
+  // Número que já está no campo: se houver, pede confirmação antes de
+  // substituí-lo (e de "queimar" uma referência nova).
+  valorAtual?: string;
 }
 
 const codigoDoErro = (erro: unknown) => (erro as { code?: string } | null)?.code;
@@ -22,11 +25,17 @@ const codigoDoErro = (erro: unknown) => (erro as { code?: string } | null)?.code
 // Firestore só deixam criar uma vez e nunca alterar/apagar) — então dois
 // usuários, de setores diferentes ou não, nunca recebem o mesmo número.
 // Um número reservado e não usado fica "queimado": nunca é reaproveitado.
-export function BotaoGerarReferencia({ setor, onGerar, disabled }: Props) {
+export function BotaoGerarReferencia({ setor, onGerar, disabled, valorAtual }: Props) {
   const { user } = useAuth();
   const [gerando, setGerando] = useState(false);
 
   const gerar = async () => {
+    if (
+      valorAtual?.trim()
+      && !window.confirm(`Substituir o número atual (${valorAtual.trim()}) por uma nova referência gerada pelo sistema?`)
+    ) {
+      return;
+    }
     setGerando(true);
     let registroGlobalIndisponivel = false;
 

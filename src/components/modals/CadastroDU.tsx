@@ -455,9 +455,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
                 <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
                   NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
                 </Label>
-                {(!processo || !numeroProcesso.trim()) && (
-                  <BotaoGerarReferencia setor="DU" onGerar={setNumeroProcesso} disabled={loading} />
-                )}
+                <BotaoGerarReferencia setor="DU" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
               </div>
               <Input
                 id="numeroProcesso"

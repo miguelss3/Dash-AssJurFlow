@@ -27,6 +27,7 @@ import {
   ultimaReiteracaoEnviada,
   ultimoEnvioHistorico,
 } from "./reiteracoes.ts";
+import { grupoEquipe, ordenarEquipe } from "./equipe.ts";
 import {
   ehReferenciaGerada,
   gerarReferenciaDisponivel,
@@ -200,6 +201,29 @@ test("Envio com número repetido não duplica a linha do histórico", () => {
   const primeiro = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
   const segundo = registrarEnvio({ numeroDiexHistorico: primeiro.historico }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-02", acao: "DILIGENCIA" });
   assert.equal(segundo.historico.length, 1);
+});
+
+// ---------------------------------------------------------------- Ordem da equipe
+test("Equipe: chefias primeiro (Chefe Geral, depois chefes de setor), depois assessores DU e PA", () => {
+  const lista = [
+    { nomeGuerra: "Ana", setor: "PA", isChefe: false },
+    { nomeGuerra: "Zeca", setor: "DU", isChefe: false },
+    { nomeGuerra: "Marlon", setor: "PA", isChefe: true },
+    { nomeGuerra: "Bia", setor: "DU", isChefe: false },
+    { nomeGuerra: "Waszak", setor: "Chefe AsseApAssJur", isChefe: true },
+    { nomeGuerra: "Miguel", setor: "Chefe AsseApAssJur", cargo: "Admin Universal" },
+    { nomeGuerra: "Carlos", setor: "DU", isChefe: "Sim" },
+  ];
+  assert.deepEqual(
+    ordenarEquipe(lista).map((u) => u.nomeGuerra),
+    ["Miguel", "Waszak", "Carlos", "Marlon", "Bia", "Zeca", "Ana"],
+  );
+  assert.deepEqual(
+    ordenarEquipe(lista).map((u) => grupoEquipe(u).rotulo),
+    ["Chefias", "Chefias", "Chefias", "Chefias", "Assessores DU", "Assessores DU", "Assessores PA"],
+  );
+  assert.equal(grupoEquipe({ setor: "" }).rotulo, "Outros");
+  assert.equal(lista[0].nomeGuerra, "Ana", "não altera a lista original");
 });
 
 // ---------------------------------------------------------------- Referência gerada (DU/PA)

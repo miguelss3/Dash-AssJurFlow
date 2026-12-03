@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import { collection, getDocs, updateDoc, doc, deleteField, setDoc } from "firebase/firestore";
 import { updateEmail } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
@@ -9,6 +9,7 @@ import { Card } from "./ui/card";
 import { Pencil, Trash2, UserPlus, Crown, Lock } from "lucide-react";
 import { useAuth, isAdminUniversal, type AuthUser } from "@/hooks/useAuth";
 import { nomeMilitarUsuario } from "@/lib/userProfiles";
+import { grupoEquipe, ordenarEquipe } from "@/lib/equipe";
 
 const PALETA_CORES = [
   "#b91c1c",
@@ -115,6 +116,7 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
   const usuariosVisiveis = podeMexerNaContaDoDono
     ? usuarios
     : usuarios.filter((u) => ehContaDeQuemEstaLogado(u) || !ehContaAdminUniversal(u));
+  const usuariosOrdenados = ordenarEquipe(usuariosVisiveis);
 
   useEffect(() => {
     carregarUsuarios();
@@ -592,11 +594,19 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
           </Card>
         ) : (
           <div className="space-y-3">
-            {usuariosVisiveis.map((usuario) => {
+            {usuariosOrdenados.map((usuario, indice) => {
               const ehContaDoDono = isAdminUniversal(usuario);
               const contaProtegida = ehContaDoDono && !podeMexerNaContaDoDono;
+              const rotuloGrupo = grupoEquipe(usuario).rotulo;
+              const inicioDeGrupo = indice === 0 || grupoEquipe(usuariosOrdenados[indice - 1]).rotulo !== rotuloGrupo;
               return (
-              <Card key={usuario.id} className="p-5 shadow-sm hover:shadow-md transition-shadow">
+              <Fragment key={usuario.id}>
+              {inicioDeGrupo && (
+                <h4 className="pt-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  {rotuloGrupo} ({usuariosOrdenados.filter((u) => grupoEquipe(u).rotulo === rotuloGrupo).length})
+                </h4>
+              )}
+              <Card className="p-5 shadow-sm hover:shadow-md transition-shadow">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-2">
@@ -656,6 +666,7 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
                   )}
                 </div>
               </Card>
+              </Fragment>
               );
             })}
           </div>
