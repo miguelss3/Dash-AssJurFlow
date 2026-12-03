@@ -235,7 +235,7 @@ const CardDUComponent = ({
         style={style}
         {...listeners}
         {...attributes}
-        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
+        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing min-w-0 max-w-full ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
         onClick={() => {
           if (!isBeingDragged && !isDragging) {
             marcarComoLido();
@@ -251,11 +251,11 @@ const CardDUComponent = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">DU</span>
-              <span className="text-xs font-mono font-bold text-slate-500">{p.numero}</span>
+              <span className="text-xs font-mono font-bold text-slate-500 break-all min-w-0">{p.numero}</span>
               {p.isMS && (
                 <Badge variant="destructive" className="text-[10px] h-5"><AlertCircle className="w-3 h-3 mr-1" /> MS</Badge>
               )}
@@ -320,17 +320,17 @@ const CardDUComponent = ({
             </span>
           )}
 
-          <div className="text-xs text-slate-600 space-y-1">
-            <p className="flex items-center gap-1"><User className="w-3 h-3" /> <strong>Parte:</strong> {p.cliente}</p>
+          <div className="text-xs text-slate-600 space-y-1 min-w-0">
+            <p className="flex items-start gap-1 min-w-0 break-words"><User className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Parte:</strong> {p.cliente}</span></p>
             {p.dataEntrada && (
-              <p className="flex items-center gap-1 text-slate-500"><Calendar className="w-3 h-3" /> <strong>Entrada:</strong> {formatarData(p.dataEntrada)}</p>
+              <p className="flex items-start gap-1 text-slate-500"><Calendar className="w-3 h-3 mt-0.5 shrink-0" /> <span><strong>Entrada:</strong> {formatarData(p.dataEntrada)}</span></p>
             )}
-            <div className="flex items-center gap-3">
-              {p.secaoDU && <p className="flex items-center gap-1"><Building2 className="w-3 h-3" /> <strong>Seção:</strong> {p.secaoDU}</p>}
-              {p.origemDU && <p className="flex items-center gap-1"><Mail className="w-3 h-3" /> <strong>Origem:</strong> {p.origemDU}</p>}
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-1 min-w-0">
+              {p.secaoDU && <p className="flex items-start gap-1 min-w-0 break-words"><Building2 className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Seção:</strong> {p.secaoDU}</span></p>}
+              {p.origemDU && <p className="flex items-start gap-1 min-w-0 break-words"><Mail className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Origem:</strong> {p.origemDU}</span></p>}
             </div>
             {p.responsavel && (
-              <p className="flex items-center gap-1 text-sky-700 font-semibold"><User className="w-3 h-3" /> Assessor: {p.responsavel}</p>
+              <p className="flex items-start gap-1 text-sky-700 font-semibold min-w-0 break-words"><User className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0">Assessor: {p.responsavel}</span></p>
             )}
           </div>
 
@@ -338,7 +338,7 @@ const CardDUComponent = ({
             <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-sky-700 mb-1">
               <Sparkles className="w-3 h-3" /> Resumo
             </div>
-            <div className="text-[11px] text-slate-600 leading-snug">{gerarResumoDU(p)}</div>
+            <div className="text-[11px] text-slate-600 leading-snug break-words">{gerarResumoDU(p)}</div>
           </div>
 
           {showActions && (

@@ -154,6 +154,11 @@ export const etapaFluxoDU = (situacao?: string): number => {
   return ordem[normalizeSituacao(situacao)] ?? 0;
 };
 
+// Remove o prefixo repetido que o código antigo gravava quando o usuário já
+// digitava "Ofício nº …"/"DIEx nº …" no campo ("Ofício nº Ofício nº 1654…").
+export const limparPrefixoDuplicado = (texto: string): string =>
+  texto.replace(/\b(?:DIEx|Of[ií]cio)\s*n[º°o.]*\s*(?=(?:DIEx|Of[ií]cio)\b)/gi, "");
+
 // Mapeia QUALQUER estado legado para um dos 4 estados ativos do V2.1.
 export const normalizeSituacao = (situacao?: string): SituacaoFluxoDU => {
   switch (situacao) {

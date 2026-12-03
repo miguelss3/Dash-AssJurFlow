@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { formatarData, diasRestantes, calcularPrazoInternoDU } from "@/lib/prazo";
-import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO } from "@/components/modals/AcoesDUModalNovo/shared";
+import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO, limparPrefixoDuplicado } from "@/components/modals/AcoesDUModalNovo/shared";
 import { listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
@@ -69,7 +69,7 @@ function mapearHistoricoParaForm(
       return { numero: doc, dataEnvio: "", prazo: "" };
     }
     return {
-      numero: doc?.numero || doc?.nomeDocumento || "",
+      numero: limparPrefixoDuplicado(doc?.numero || doc?.nomeDocumento || ""),
       dataEnvio: dataSomente(doc?.dataEnvio || ""),
       prazo: doc?.prazo || "",
       ...(doc?.rotulo ? { rotulo: doc.rotulo } : {}),
@@ -587,8 +587,8 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                             // formato estruturado { numero, dataEnvio, prazo }.
                             const ehObjeto = typeof doc === "object" && doc !== null;
                             const numeroDoc = ehObjeto
-                              ? (doc.numero || doc.nomeDocumento || "Documento sem número")
-                              : doc;
+                              ? limparPrefixoDuplicado(doc.numero || doc.nomeDocumento || "Documento sem número")
+                              : limparPrefixoDuplicado(doc);
                             const dataEnvio = ehObjeto ? doc.dataEnvio : undefined;
                             const prazoDoc = ehObjeto && doc.prazo ? doc.prazo : prazoRespostaDoc;
                             const rotuloEnvio = rotuloDoEnvio(doc);

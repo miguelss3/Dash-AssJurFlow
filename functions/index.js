@@ -11,6 +11,21 @@ const auth = admin.auth();
 
 const ADMIN_EMAILS = new Set(["miguelss3@yahoo.com.br"]);
 
+// Eventos de segurança em formato estruturado (campo `securityEvent`), para
+// filtrar no Cloud Logging e alimentar alertas. Nunca registra senha, token
+// ou o corpo da requisição — só quem fez, de onde e o que tentou.
+function logSeguranca(evento, req, detalhes = {}, severidade = "WARNING") {
+  const encaminhado = String((req.headers && req.headers["x-forwarded-for"]) || "").split(",")[0].trim();
+  const entrada = {
+    securityEvent: evento,
+    ip: encaminhado || req.ip || null,
+    origin: (req.headers && req.headers.origin) || null,
+    ...detalhes,
+  };
+  if (severidade === "INFO") functions.logger.info(`SECURITY_EVENT ${evento}`, entrada);
+  else functions.logger.warn(`SECURITY_EVENT ${evento}`, entrada);
+}
+
 const ALLOWED_ORIGINS = new Set([
   "https://assjur-flow-12rm.web.app",
   "https://assjur-flow-12rm.firebaseapp.com",
@@ -132,6 +147,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
     if (!token) {
+      logSeguranca("TOKEN_AUSENTE", req, { funcao: "deleteUserAccount" });
       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
       return;
     }
@@ -141,6 +157,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
       decodedToken = await auth.verifyIdToken(token);
     } catch (e) {
       console.error("verifyIdToken failed:", e.message);
+      logSeguranca("TOKEN_INVALIDO", req, { funcao: "deleteUserAccount" });
       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
       return;
     }
@@ -157,6 +174,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
 
     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
+      logSeguranca("ACESSO_NEGADO", req, { funcao: "deleteUserAccount", callerUid, callerEmail });
       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem excluir usuários." });
       return;
     }
@@ -193,6 +211,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
     // acima bloquearia, mas cobre o e-mail também, por segurança).
     const emailAlvoCheck = String(userRecord.email || (data && data.email) || "").trim().toLowerCase();
     if (ADMIN_EMAILS.has(emailAlvoCheck) && !ADMIN_EMAILS.has(callerEmail)) {
+      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "deleteUserAccount", callerUid, callerEmail });
       res.status(403).json({ error: "permission-denied", message: "Esta conta é protegida e só pode ser removida pelo próprio Admin Universal." });
       return;
     }
@@ -256,6 +275,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
       console.error("Firestore cleanup error (auth já removido):", firestoreErr.message);
     }
 
+    logSeguranca("USUARIO_EXCLUIDO", req, { funcao: "deleteUserAccount", callerUid, callerEmail, alvoUid: uid }, "INFO");
     res.json({ ok: true, uid });
 
   } catch (e) {
@@ -290,6 +310,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
     if (!token) {
+      logSeguranca("TOKEN_AUSENTE", req, { funcao: "resetarSenhaUsuario" });
       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
       return;
     }
@@ -299,6 +320,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
       decodedToken = await auth.verifyIdToken(token);
     } catch (e) {
       console.error("verifyIdToken failed:", e.message);
+      logSeguranca("TOKEN_INVALIDO", req, { funcao: "resetarSenhaUsuario" });
       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
       return;
     }
@@ -315,6 +337,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
 
     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
+      logSeguranca("ACESSO_NEGADO", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail });
       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem redefinir senhas." });
       return;
     }
@@ -349,6 +372,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
     // Conta protegida do Admin Universal: só ele mesmo redefine a própria senha.
     const emailAlvoCheck = String(userRecord.email || (data && data.email) || "").trim().toLowerCase();
     if (ADMIN_EMAILS.has(emailAlvoCheck) && !ADMIN_EMAILS.has(callerEmail)) {
+      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail });
       res.status(403).json({ error: "permission-denied", message: "Esta conta é protegida — só o próprio Admin Universal pode redefinir a senha dela." });
       return;
     }
@@ -366,6 +390,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
       return;
     }
 
+    logSeguranca("SENHA_REDEFINIDA", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail, alvoUid: uid }, "INFO");
     res.json({ ok: true, uid });
   } catch (e) {
     console.error("resetarSenhaUsuario unhandled error:", e.message, e.stack);
@@ -392,6 +417,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
     if (!token) {
+      logSeguranca("TOKEN_AUSENTE", req, { funcao: "criarUsuarioAdmin" });
       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
       return;
     }
@@ -401,6 +427,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
       decodedToken = await auth.verifyIdToken(token);
     } catch (e) {
       console.error("verifyIdToken failed:", e.message);
+      logSeguranca("TOKEN_INVALIDO", req, { funcao: "criarUsuarioAdmin" });
       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
       return;
     }
@@ -417,6 +444,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
 
     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
+      logSeguranca("ACESSO_NEGADO", req, { funcao: "criarUsuarioAdmin", callerUid, callerEmail });
       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem criar usuários." });
       return;
     }
@@ -469,170 +497,10 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
       return;
     }
 
+    logSeguranca("USUARIO_CRIADO", req, { funcao: "criarUsuarioAdmin", callerUid, callerEmail, alvoUid: userRecord.uid }, "INFO");
     res.status(200).json({ ok: true, uid: userRecord.uid });
   } catch (e) {
     console.error("criarUsuarioAdmin unhandled error:", e.message, e.stack);
-    if (!res.headersSent) {
-      res.status(500).json({ error: "internal", message: e.message || "Erro interno." });
-    }
-  }
-});
-
-// ──────────────────────────────────────────────────────────────────────────────
-// geminiChat — Assistente IA via Google Gemini 2.5 Flash
-// Chave da API lida de variável de ambiente GEMINI_KEY (functions/.env)
-// Rate limit: 20 perguntas por usuário por dia (Firestore: ia_usage/{uid})
-// ──────────────────────────────────────────────────────────────────────────────
-exports.geminiChat = functions.region("us-central1").https.onRequest(async (req, res) => {
-  setCorsHeaders(req, res);
-
-  if (req.method === "OPTIONS") {
-    res.status(204).send("");
-    return;
-  }
-
-  if (req.method !== "POST") {
-    res.status(405).json({ error: "method-not-allowed" });
-    return;
-  }
-
-  try {
-    // Autenticação
-    const authHeader = req.headers.authorization || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-    if (!token) {
-      res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
-      return;
-    }
-
-    let decodedToken;
-    try {
-      decodedToken = await auth.verifyIdToken(token);
-    } catch (e) {
-      res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
-      return;
-    }
-
-    const uid = decodedToken.uid;
-    const callerEmail = String(decodedToken.email || "").trim().toLowerCase();
-
-    // V4.0 — exige perfil real cadastrado em `usuarios`, não apenas uma conta
-    // autenticada qualquer. Sem isso, uma leva de contas auto-cadastradas no
-    // Firebase Auth (fora do fluxo oficial de criação via admin) poderia criar
-    // uma conta por chamada e multiplicar o limite de 20 perguntas/dia por uid.
-    let callerProfile = null;
-    try {
-      callerProfile = await loadCallerProfile(uid, callerEmail);
-    } catch (e) {
-      console.error("loadCallerProfile failed:", e.message);
-    }
-    if (!callerProfile) {
-      res.status(403).json({ error: "permission-denied", message: "Perfil não cadastrado no sistema." });
-      return;
-    }
-
-    // Rate limiting: 20 perguntas por dia por usuário
-    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
-    const rateLimitRef = db.collection("ia_usage").doc(uid);
-    const rateLimitDoc = await rateLimitRef.get();
-
-    if (rateLimitDoc.exists) {
-      const rlData = rateLimitDoc.data();
-      if (rlData.date === today && rlData.count >= 20) {
-        res.status(429).json({
-          error: "rate-limited",
-          message: "Limite diário de 20 perguntas atingido. Tente novamente amanhã.",
-        });
-        return;
-      }
-      if (rlData.date === today) {
-        await rateLimitRef.update({ count: admin.firestore.FieldValue.increment(1) });
-      } else {
-        await rateLimitRef.set({ date: today, count: 1 });
-      }
-    } else {
-      await rateLimitRef.set({ date: today, count: 1 });
-    }
-
-    // Parse do body
-    let body = req.body || {};
-    if (Buffer.isBuffer(body)) {
-      try { body = JSON.parse(body.toString()); } catch { body = {}; }
-    }
-    if (typeof body === "string") {
-      try { body = JSON.parse(body); } catch { body = {}; }
-    }
-
-    const message = String(body.message || "").trim().slice(0, 1000);
-    const context = String(body.context || "").trim().slice(0, 2000);
-
-    if (!message) {
-      res.status(400).json({ error: "invalid-argument", message: "Mensagem não pode ser vazia." });
-      return;
-    }
-
-    const geminiKey = process.env.GEMINI_KEY;
-    if (!geminiKey) {
-      res.status(503).json({ error: "service-unavailable", message: "Assistente IA não configurado." });
-      return;
-    }
-
-    const prompt = `Você é um assistente jurídico do sistema AssJur Flow, que auxilia a Assessoria Jurídica da 12ª Região Militar do Brasil na gestão de processos administrativos militares. Responda de forma concisa, profissional e objetiva em português brasileiro. Baseie suas respostas no contexto fornecido. Quando não tiver informação suficiente, diga claramente.
-
-Contexto atual do sistema:
-${context}
-
-Pergunta: ${message}`;
-
-    let geminiRes;
-    try {
-      geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
-          }),
-        }
-      );
-    } catch (fetchErr) {
-      console.error("Gemini fetch network error:", fetchErr.message);
-      res.status(502).json({ error: "network-error", message: "Erro de rede ao conectar com a IA. Verifique a configuração." });
-      return;
-    }
-
-    const geminiBodyText = await geminiRes.text();
-
-    if (!geminiRes.ok) {
-      console.error("Gemini API error:", geminiRes.status, geminiBodyText);
-      let userMsg = "Erro ao consultar a IA. Tente novamente em instantes.";
-      try {
-        const errJson = JSON.parse(geminiBodyText);
-        const apiMsg = errJson?.error?.message;
-        if (apiMsg) userMsg = `Gemini: ${apiMsg}`;
-      } catch { /* ignora */ }
-      res.status(502).json({ error: "upstream-error", message: userMsg });
-      return;
-    }
-
-    let geminiData;
-    try {
-      geminiData = JSON.parse(geminiBodyText);
-    } catch (parseErr) {
-      console.error("Gemini response parse error:", parseErr.message, geminiBodyText.slice(0, 200));
-      res.status(502).json({ error: "parse-error", message: "Resposta inesperada da IA." });
-      return;
-    }
-
-    const reply =
-      geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      "Não foi possível gerar uma resposta.";
-
-    res.json({ ok: true, reply });
-  } catch (e) {
-    console.error("geminiChat unhandled error:", e.message, e.stack);
     if (!res.headersSent) {
       res.status(500).json({ error: "internal", message: e.message || "Erro interno." });
     }

@@ -23,8 +23,9 @@ function NotFoundComponent() {
   );
 }
 
-function RootErrorComponent({ error }: { error: Error }) {
-  console.error("❌ Erro na aplicação:", error);
+function RootErrorComponent({ error: erroBruto }: { error: unknown }) {
+  console.error("❌ Erro na aplicação:", erroBruto);
+  const error = erroBruto instanceof Error ? erroBruto : new Error(String(erroBruto ?? ""));
   
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

@@ -41,16 +41,12 @@ import { AlertaFeriasPendentes } from "@/components/AlertaFeriasPendentes";
 import { AlertaProcessosVencidos } from "@/components/AlertaProcessosVencidos";
 import { ComandoAssJurBanner } from "@/components/ComandoAssJurBanner";
 import { MesaTrabalho } from "@/components/MesaTrabalho";
-import { IAChatBox } from "@/components/IAChatBox";
 import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
 import type { SiteSettings } from "@/types/siteSettings";
 import { statusPrazo, formatarData, calcularPrazoInternoDU } from "@/lib/prazo";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
-
-// Desligado temporariamente: créditos da API Gemini esgotados (ver functions/index.js geminiChat).
-const IA_CHAT_HABILITADA = false;
 
 const KanbanBoard = lazy(() =>
   import("@/components/KanbanBoard").then((m) => ({ default: m.KanbanBoard })),
@@ -120,6 +116,7 @@ export const Route = createFileRoute("/")({
   }),
   component: Index,
   errorComponent: ({ error }) => {
+    const mensagemErro = error instanceof Error ? error.message : "";
     console.error("❌ Erro na rota index:", error);
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
@@ -141,7 +138,7 @@ export const Route = createFileRoute("/")({
           </div>
           <h1 className="text-2xl font-bold text-slate-900">Erro ao Carregar Dashboard</h1>
           <p className="mt-3 text-sm text-slate-600">
-            {error.message ||
+            {mensagemErro ||
               "Ocorreu um erro ao carregar os dados. Verifique sua conexão e as regras do Firebase."}
           </p>
           <div className="mt-6 space-x-2">
@@ -1642,8 +1639,6 @@ function Index() {
                   </div>
                 )}
               </div>
-
-              {IA_CHAT_HABILITADA && <IAChatBox processos={processosParaDashboard} />}
 
               {ehAdmin && (
                 <AlertaFeriasPendentes

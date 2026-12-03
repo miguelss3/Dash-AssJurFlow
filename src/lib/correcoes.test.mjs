@@ -7,6 +7,7 @@ import {
   descricaoAssinatura,
   etapaFluxoDU,
   formatarNumeroExterno,
+  limparPrefixoDuplicado,
   normalizeSituacao,
   rotuloDocumento,
   LABEL_SITUACAO,
@@ -103,6 +104,16 @@ test("N5: prefixo não duplica ('DIEx nº DIEx nº …')", () => {
     }),
     "DIEx nº TESTE-1/2026",
   );
+});
+
+test("Registros já gravados com prefixo duplicado são exibidos limpos (caso 1057440)", () => {
+  assert.equal(
+    limparPrefixoDuplicado("Ofício nº Ofício nº 1654-Asse Ap As Jurd Cmdo/Cmdo 12ª RM"),
+    "Ofício nº 1654-Asse Ap As Jurd Cmdo/Cmdo 12ª RM",
+  );
+  assert.equal(limparPrefixoDuplicado("DIEx nº DIEx nº 7/2026"), "DIEx nº 7/2026");
+  assert.equal(limparPrefixoDuplicado("DIEx nº A e Ofício nº B"), "DIEx nº A e Ofício nº B", "combinado legítimo intacto");
+  assert.equal(limparPrefixoDuplicado("DIEx-13947-Asse Ap As Jurd"), "DIEx-13947-Asse Ap As Jurd");
 });
 
 // ---------------------------------------------------------------- Reiterações / N4
