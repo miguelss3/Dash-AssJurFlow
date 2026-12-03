@@ -453,6 +453,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 observacaoManifestacaoMPM: procData.observacaoManifestacaoMPM,
                 prorrogacaoPendenteMPM: procData.prorrogacaoPendenteMPM === true,
                 numeroIPM: procData.numeroIPM,
+                participantes: Array.isArray(procData.participantes) ? procData.participantes : undefined,
                 atualizadoEm: toIsoString(procData.atualizadoEm),
                 pedidoSubsidios: procData.pedidoSubsidios
                   ? {

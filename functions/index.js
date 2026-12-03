@@ -506,3 +506,261 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// Arquivamento de integrantes. Em vez de excluir, o perfil fica guardado
+// (`arquivado: true`, `ativo: false`) com todo o histórico, a conta de acesso
+// é desativada e os processos ativos precisam ter sido transferidos antes.
+// Só o Chefe Geral e o dono arquivam/reativam; só o dono mexe em outro Chefe
+// Geral. Nenhum dado é apagado.
+// ---------------------------------------------------------------------------
+function nomeMilitarDoPerfil(perfil) {
+  const p = perfil || {};
+  const base = p.nomeGuerra || p.nome || (p.email ? String(p.email).split("@")[0] : "") || "Usuário";
+  return p.posto ? `${p.posto} ${base}`.trim() : base;
+}
+
+function ehPerfilChefeGeral(perfil) {
+  return String((perfil && perfil.setor) || "").trim().toUpperCase() === "CHEFE ASSEAPASSJUR";
+}
+
+function processoJaEncerrado(p) {
+  const status = String(p.status || "").trim().toLowerCase();
+  return p.finalizado === true || p.ativo === false || status === "concluido" || status === "concluído";
+}
+
+function dataCivilManaus() {
+  return new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+// Autentica o chamador e confirma que é chefia (dono ou Chefe Geral). Responde
+// ao cliente e devolve null quando algo falha.
+async function autenticarChefiaParaArquivo(req, res, funcao) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return null;
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method-not-allowed" });
+    return null;
+  }
+
+  const authHeader = req.headers.authorization || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+  if (!token) {
+    logSeguranca("TOKEN_AUSENTE", req, { funcao });
+    res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
+    return null;
+  }
+
+  let decodedToken;
+  try {
+    decodedToken = await auth.verifyIdToken(token);
+  } catch (e) {
+    logSeguranca("TOKEN_INVALIDO", req, { funcao });
+    res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
+    return null;
+  }
+
+  const callerUid = decodedToken.uid;
+  const callerEmail = String(decodedToken.email || "").trim().toLowerCase();
+  let callerProfile = null;
+  try {
+    callerProfile = await loadCallerProfile(callerUid, callerEmail);
+  } catch (e) {
+    console.error("loadCallerProfile failed:", e.message);
+  }
+
+  const ehDono = ADMIN_EMAILS.has(callerEmail);
+  if (!profileIndicatesAdmin(callerProfile, callerEmail) || (callerProfile && callerProfile.arquivado === true)) {
+    logSeguranca("ACESSO_NEGADO", req, { funcao, callerUid, callerEmail });
+    res.status(403).json({ error: "permission-denied", message: "Somente o Chefe Geral ou o dono do site podem arquivar e reativar integrantes." });
+    return null;
+  }
+
+  let data = req.body || {};
+  if (Buffer.isBuffer(data)) {
+    try { data = JSON.parse(data.toString()); } catch { data = {}; }
+  }
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { data = {}; }
+  }
+
+  return { callerUid, callerEmail, callerProfile, ehDono, data };
+}
+
+// Todos os documentos de perfil que apontam para a mesma pessoa (legado:
+// ID diferente do UID) para marcar de uma vez.
+async function perfisDoUsuario(uid, email) {
+  const refs = new Map();
+  refs.set(`usuarios/${uid}`, db.collection("usuarios").doc(uid));
+  const porUid = await db.collection("usuarios").where("uid", "==", uid).get();
+  porUid.docs.forEach((d) => refs.set(d.ref.path, d.ref));
+  if (email) {
+    const porEmail = await db.collection("usuarios").where("email", "==", email).get();
+    porEmail.docs.forEach((d) => refs.set(d.ref.path, d.ref));
+  }
+  return [...refs.values()];
+}
+
+exports.arquivarUsuario = functions.region("us-central1").https.onRequest(async (req, res) => {
+  try {
+    const ctx = await autenticarChefiaParaArquivo(req, res, "arquivarUsuario");
+    if (!ctx) return;
+    const { callerUid, callerEmail, callerProfile, ehDono, data } = ctx;
+
+    let uid, userRecord;
+    try {
+      ({ uid, userRecord } = await resolveTargetUser(data));
+    } catch (e) {
+      if (String(e.message || "") === "user-not-found") {
+        res.status(404).json({ error: "user-not-found", message: "Usuário não encontrado no Firebase Authentication." });
+        return;
+      }
+      res.status(400).json({ error: "invalid-argument", message: e.message || "UID ou email inválidos." });
+      return;
+    }
+
+    if (uid === callerUid) {
+      res.status(400).json({ error: "failed-precondition", message: "Você não pode arquivar a própria conta." });
+      return;
+    }
+
+    const emailAlvo = String(userRecord.email || data.email || "").trim().toLowerCase();
+    if (ADMIN_EMAILS.has(emailAlvo)) {
+      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "arquivarUsuario", callerUid, callerEmail });
+      res.status(403).json({ error: "permission-denied", message: "A conta do dono do site não pode ser arquivada." });
+      return;
+    }
+
+    const perfilAlvo = await loadCallerProfile(uid, emailAlvo);
+    if (!perfilAlvo) {
+      res.status(404).json({ error: "profile-not-found", message: "Perfil do integrante não encontrado." });
+      return;
+    }
+    if (ehPerfilChefeGeral(perfilAlvo) && !ehDono) {
+      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "arquivarUsuario", callerUid, callerEmail, alvoUid: uid });
+      res.status(403).json({ error: "permission-denied", message: "Somente o dono do site pode arquivar um Chefe Geral." });
+      return;
+    }
+
+    // Nenhum processo ativo pode ficar para trás: sem isso ele ficaria preso
+    // a uma conta que ninguém mais acessa.
+    const nomeMilitar = nomeMilitarDoPerfil(perfilAlvo);
+    const doAlvo = await db.collection("processos").where("responsavel", "==", nomeMilitar).get();
+    const pendentes = doAlvo.docs.filter((d) => !processoJaEncerrado(d.data()));
+    if (pendentes.length > 0) {
+      res.status(409).json({
+        error: "failed-precondition",
+        message: `Ainda há ${pendentes.length} processo(s) ativo(s) com ${nomeMilitar}. Transfira-os antes de arquivar.`,
+        pendentes: pendentes.length,
+      });
+      return;
+    }
+
+    const motivo = String(data.motivo || "").trim().slice(0, 300);
+    const agoraISO = new Date().toISOString();
+    const arquivadoPorNome = nomeMilitarDoPerfil(callerProfile) || callerEmail;
+
+    try {
+      await auth.updateUser(uid, { disabled: true });
+      await auth.revokeRefreshTokens(uid);
+    } catch (e) {
+      console.error("auth.updateUser (disabled) failed:", e.code, e.message);
+      res.status(500).json({ error: "internal", message: "Erro ao desativar a conta de acesso: " + e.message });
+      return;
+    }
+
+    const marca = {
+      arquivado: true,
+      ativo: false,
+      arquivadoEm: agoraISO,
+      arquivadoPorUid: callerUid,
+      arquivadoPorEmail: callerEmail,
+      arquivadoPorNome,
+      motivoArquivamento: motivo || null,
+      nomeNoArquivo: nomeMilitar,
+      atualizadoEm: agoraISO,
+    };
+    const perfis = await perfisDoUsuario(uid, emailAlvo);
+    const batch = db.batch();
+    perfis.forEach((ref) => batch.set(ref, { ...marca, uid }, { merge: true }));
+
+    // As férias dele deixam de existir: o Robô Vigia devolveria à caixa
+    // original, agora arquivada, os processos que ficaram com o substituto.
+    const hoje = dataCivilManaus();
+    const feriasSnap = await db.collection("feriasMilitares").where("userId", "==", uid).get();
+    feriasSnap.docs.forEach((d) => {
+      const f = d.data() || {};
+      const temPendentes = Array.isArray(f.processosRedistribuidos) && f.processosRedistribuidos.length > 0;
+      if (String(f.dataRetorno || "") >= hoje || temPendentes) batch.delete(d.ref);
+    });
+
+    await batch.commit();
+
+    logSeguranca("USUARIO_ARQUIVADO", req, { funcao: "arquivarUsuario", callerUid, callerEmail, alvoUid: uid }, "INFO");
+    res.json({ ok: true, uid, nome: nomeMilitar });
+  } catch (e) {
+    console.error("arquivarUsuario unhandled error:", e.message, e.stack);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "internal", message: e.message || "Erro interno." });
+    }
+  }
+});
+
+exports.reativarUsuario = functions.region("us-central1").https.onRequest(async (req, res) => {
+  try {
+    const ctx = await autenticarChefiaParaArquivo(req, res, "reativarUsuario");
+    if (!ctx) return;
+    const { callerUid, callerEmail, ehDono, data } = ctx;
+
+    let uid, userRecord;
+    try {
+      ({ uid, userRecord } = await resolveTargetUser(data));
+    } catch (e) {
+      if (String(e.message || "") === "user-not-found") {
+        res.status(404).json({ error: "user-not-found", message: "Usuário não encontrado no Firebase Authentication." });
+        return;
+      }
+      res.status(400).json({ error: "invalid-argument", message: e.message || "UID ou email inválidos." });
+      return;
+    }
+
+    const emailAlvo = String(userRecord.email || data.email || "").trim().toLowerCase();
+    const perfilAlvo = await loadCallerProfile(uid, emailAlvo);
+    if (!perfilAlvo || perfilAlvo.arquivado !== true) {
+      res.status(409).json({ error: "failed-precondition", message: "Este integrante não está arquivado." });
+      return;
+    }
+    if (ehPerfilChefeGeral(perfilAlvo) && !ehDono) {
+      res.status(403).json({ error: "permission-denied", message: "Somente o dono do site pode reativar um Chefe Geral." });
+      return;
+    }
+
+    await auth.updateUser(uid, { disabled: false });
+
+    const agoraISO = new Date().toISOString();
+    const perfis = await perfisDoUsuario(uid, emailAlvo);
+    const batch = db.batch();
+    perfis.forEach((ref) => batch.set(ref, {
+      arquivado: false,
+      ativo: true,
+      reativadoEm: agoraISO,
+      reativadoPorUid: callerUid,
+      reativadoPorEmail: callerEmail,
+      atualizadoEm: agoraISO,
+      uid,
+    }, { merge: true }));
+    await batch.commit();
+
+    logSeguranca("USUARIO_REATIVADO", req, { funcao: "reativarUsuario", callerUid, callerEmail, alvoUid: uid }, "INFO");
+    res.json({ ok: true, uid });
+  } catch (e) {
+    console.error("reativarUsuario unhandled error:", e.message, e.stack);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "internal", message: e.message || "Erro interno." });
+    }
+  }
+});

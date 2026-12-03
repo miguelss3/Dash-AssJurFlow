@@ -35,6 +35,8 @@ interface DetalhesModalDUProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   processo: Processo | null;
+  /** Consulta do arquivo: esconde todos os botões de edição. */
+  somenteLeitura?: boolean;
 }
 
 // Extrai a data civil (YYYY-MM-DD) de um valor salvo, seja ele já uma data
@@ -108,7 +110,7 @@ function construirListaRecebidos(processo: Processo): string[] {
   return numLegado ? [numLegado] : [];
 }
 
-export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalDUProps) {
+export function DetalhesModalDU({ open, onOpenChange, processo, somenteLeitura = false }: DetalhesModalDUProps) {
   const [editandoPrazosDU, setEditandoPrazosDU] = useState(false);
   const [savingPrazosDU, setSavingPrazosDU] = useState(false);
   const [prazoFatalEdit, setPrazoFatalEdit] = useState("");
@@ -529,7 +531,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                                 <Save className="w-3 h-3 mr-1" /> {savingEnviados ? "Salvando..." : "Salvar"}
                               </Button>
                             </>
-                          ) : (
+                          ) : !somenteLeitura && (
                             <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoEnviados(true)}>
                               <Pencil className="w-3 h-3 mr-1" /> Editar
                             </Button>
@@ -724,7 +726,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                                 <Save className="w-3 h-3 mr-1" /> {savingRecebidos ? "Salvando..." : "Salvar"}
                               </Button>
                             </>
-                          ) : (
+                          ) : !somenteLeitura && (
                             <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoRecebidos(true)}>
                               <Pencil className="w-3 h-3 mr-1" /> Editar
                             </Button>
@@ -855,7 +857,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                         <Save className="w-3 h-3 mr-1" /> {savingPrazosDU ? "Salvando..." : "Salvar"}
                       </Button>
                     </>
-                  ) : (
+                  ) : !somenteLeitura && (
                     <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoPrazosDU(true)}>
                       <Pencil className="w-3 h-3 mr-1" /> Editar
                     </Button>

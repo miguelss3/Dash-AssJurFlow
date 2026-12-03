@@ -16,9 +16,13 @@ service cloud.firestore {
       return authEmail() == 'miguelss3@yahoo.com.br';
     }
 
+    // Perfil arquivado (integrante que saiu da seção) perde o acesso mesmo que
+    // ainda tenha um token válido: a conta de login também é desativada pela
+    // função `arquivarUsuario`, mas o token antigo vale por até 1 hora.
     function hasUserProfileByUid() {
       return isSignedIn() &&
-        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.get('arquivado', false) != true;
     }
 
     function userProfileByUid() {

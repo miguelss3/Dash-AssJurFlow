@@ -58,6 +58,16 @@
         "region": "us-central1"
       },
       {
+        "source": "/api/arquivarUsuario",
+        "function": "arquivarUsuario",
+        "region": "us-central1"
+      },
+      {
+        "source": "/api/reativarUsuario",
+        "function": "reativarUsuario",
+        "region": "us-central1"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

@@ -32,9 +32,11 @@ interface DetalhesModalPAProps {
   processo: Processo | null;
   // V9.29 — Prazo de assinatura da solução (dias) configurável em Ajustes do Site.
   siteSettings?: SiteSettings;
+  /** Consulta do arquivo: esconde todos os botões de edição. */
+  somenteLeitura?: boolean;
 }
 
-export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: DetalhesModalPAProps) {
+export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, somenteLeitura = false }: DetalhesModalPAProps) {
   const { user } = useAuth();
   const nomeAutorBase = user?.nomeGuerra || user?.nome || user?.email?.split("@")[0] || "Sistema";
   const autorMilitar = user?.posto ? `${user.posto} ${nomeAutorBase}`.trim() : nomeAutorBase;
@@ -472,7 +474,7 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
                           <Save className="w-3 h-3 mr-1" /> {savingPrazosPA ? "Salvando..." : "Salvar"}
                         </Button>
                       </>
-                    ) : (
+                    ) : !somenteLeitura && (
                       <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoPrazosPA(true)}>
                         <Pencil className="w-3 h-3 mr-1" /> Editar
                       </Button>
@@ -583,7 +585,7 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
                       <Save className="w-3 h-3 mr-1" /> {savingProrrogacoes ? "Salvando..." : "Salvar"}
                     </Button>
                   </>
-                ) : (
+                ) : !somenteLeitura && (
                   <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoProrrogacoes(true)}>
                     <Pencil className="w-3 h-3 mr-1" /> Editar
                   </Button>
@@ -711,7 +713,7 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
                       </Button>
                     )}
                   </>
-                ) : (
+                ) : !somenteLeitura && (
                   <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoAditamento(true)}>
                     <Pencil className="w-3 h-3 mr-1" /> Editar
                   </Button>
@@ -775,7 +777,7 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings }: 
                       <Save className="w-3 h-3 mr-1" /> {savingDocumentos ? "Salvando..." : "Salvar"}
                     </Button>
                   </>
-                ) : (
+                ) : !somenteLeitura && (
                   <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setEditandoDocumentos(true)}>
                     <Pencil className="w-3 h-3 mr-1" /> Editar
                   </Button>

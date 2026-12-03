@@ -171,6 +171,7 @@ export interface Processo {
   parteContraria: string;
   tipoAcao: string;        // Assunto / objeto
   responsavel: string;     // Assessor (Ten/Cap/Maj/TC...)
+  participantes?: string[]; // Todos os assessores que já tiveram o processo (base do Arquivo da Equipe)
   prazo?: string;          // ISO — prazo INTERNO (opcional)
   prazoFatal?: string;     // ISO — prazo FATAL (limite final)
   descricao: string;       // Último movimento

@@ -17,6 +17,16 @@ export default defineConfig({
 				changeOrigin: true,
 				rewrite: () => "/criarUsuarioAdmin",
 			},
+			"/api/arquivarUsuario": {
+				target: "https://us-central1-assjur-flow-12rm.cloudfunctions.net",
+				changeOrigin: true,
+				rewrite: () => "/arquivarUsuario",
+			},
+			"/api/reativarUsuario": {
+				target: "https://us-central1-assjur-flow-12rm.cloudfunctions.net",
+				changeOrigin: true,
+				rewrite: () => "/reativarUsuario",
+			},
 		},
 	},
 	plugins: [

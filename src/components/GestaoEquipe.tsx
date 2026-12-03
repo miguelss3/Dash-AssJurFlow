@@ -6,10 +6,13 @@ import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Card } from "./ui/card";
-import { Pencil, Trash2, UserPlus, Crown, Lock } from "lucide-react";
+import { Pencil, Trash2, UserPlus, Crown, Lock, Archive, ArchiveRestore } from "lucide-react";
 import { useAuth, isAdminUniversal, type AuthUser } from "@/hooks/useAuth";
 import { nomeMilitarUsuario } from "@/lib/userProfiles";
 import { grupoEquipe, ordenarEquipe } from "@/lib/equipe";
+import { ArquivarAssessorDialog } from "./ArquivarAssessorDialog";
+import type { Processo } from "@/types/processo";
+import type { FeriasMilitar } from "@/hooks/useFeriasMilitares";
 
 const PALETA_CORES = [
   "#b91c1c",
@@ -48,6 +51,10 @@ const PALETA_CORES_ANTIGA: Record<string, string> = {
 interface Usuario extends AuthUser {
   id?: string;
   ativo?: boolean;
+  arquivado?: boolean;
+  arquivadoEm?: string;
+  arquivadoPorNome?: string;
+  motivoArquivamento?: string;
   dataCadastro?: string;
   atualizadoEm?: string;
   corCard?: string;
@@ -77,9 +84,26 @@ interface GestaoEquipeProps {
    * integrante, EXCETO a conta do dono do site (protegida à parte).
    */
   podeGerenciarEquipe?: boolean;
+  /** Processos e férias necessários para transferir a carga de quem é arquivado. */
+  processos?: Processo[];
+  ferias?: FeriasMilitar[];
+  onRedistribuirProcesso?: (
+    processoId: string,
+    novoResponsavel: string,
+    opcoes?: { mensagemHistorico?: string; silencioso?: boolean },
+  ) => Promise<void>;
+  /** Abre a aba Arquivo da Equipe já no integrante escolhido. */
+  onAbrirArquivo?: (nomeMilitar: string) => void;
 }
 
-export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: GestaoEquipeProps = {}) {
+export function GestaoEquipe({
+  ehAdminUniversalEfetivo,
+  podeGerenciarEquipe,
+  processos = [],
+  ferias = [],
+  onRedistribuirProcesso,
+  onAbrirArquivo,
+}: GestaoEquipeProps = {}) {
   const { user: usuarioLogado, ready } = useAuth();
   // V4.8 — "pode gerenciar a equipe" (cadastrar/editar/excluir) agora
   // também vale pro Chefe Geral da AssJur, não só o dono do site — mas só o
@@ -88,6 +112,9 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
   const souAdminUniversal = isAdminUniversal(usuarioLogado) || !!ehAdminUniversalEfetivo || !!podeGerenciarEquipe;
   const podeMexerNaContaDoDono = isAdminUniversal(usuarioLogado) || !!ehAdminUniversalEfetivo;
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [arquivados, setArquivados] = useState<Usuario[]>([]);
+  const [arquivando, setArquivando] = useState<Usuario | null>(null);
+  const [reativandoId, setReativandoId] = useState<string | null>(null);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erroCarregarUsuarios, setErroCarregarUsuarios] = useState<string | null>(null);
@@ -175,7 +202,19 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
         );
       }
 
-      setUsuarios(lista.filter((u) => u.ativo !== false));
+      setUsuarios(lista.filter((u) => u.ativo !== false && u.arquivado !== true));
+      // Um mesmo integrante pode ter documentos de perfil duplicados (legado):
+      // mostra uma só vez, pelo UID.
+      const vistos = new Set<string>();
+      setArquivados(
+        lista.filter((u) => {
+          if (u.arquivado !== true) return false;
+          const chave = String(u.uid || u.id || "");
+          if (vistos.has(chave)) return false;
+          vistos.add(chave);
+          return true;
+        }),
+      );
     } catch (error) {
       console.error("Erro ao carregar usuários:", error);
       setErroCarregarUsuarios("Acesso restrito ao Administrador.");
@@ -457,6 +496,42 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
     }
   }
 
+  // Só o Chefe Geral e o dono arquivam; a conta do dono e a própria conta
+  // nunca; outro Chefe Geral só pelo dono. A trava real está na função
+  // `arquivarUsuario` — aqui é só para não mostrar um botão que será recusado.
+  function podeArquivar(alvo: Usuario): boolean {
+    if (!souAdminUniversal || !onRedistribuirProcesso) return false;
+    if (ehContaAdminUniversal(alvo) || ehContaDeQuemEstaLogado(alvo)) return false;
+    if (ehChefeGeral(alvo) && !podeMexerNaContaDoDono) return false;
+    return true;
+  }
+
+  async function reativarUsuario(alvo: Usuario) {
+    const id = String(alvo.uid || alvo.id || "");
+    if (!id) return;
+    const nome = nomeMilitarUsuario(alvo);
+    if (!window.confirm(`Reativar ${nome}? O acesso dele ao sistema volta a funcionar. Os processos que foram repassados continuam com os novos assessores.`)) return;
+
+    setReativandoId(id);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error("Sessão expirada. Faça login novamente.");
+      const resposta = await fetch("/api/reativarUsuario", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ uid: alvo.uid || alvo.id, email: alvo.email }),
+      });
+      const corpo = await resposta.json().catch(() => ({}));
+      if (!resposta.ok || !corpo.ok) throw new Error(corpo.message || `Erro ${resposta.status} ao reativar.`);
+      await carregarUsuarios();
+      toast.success(`${nome} reativado.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível reativar.");
+    } finally {
+      setReativandoId(null);
+    }
+  }
+
   return (
     <div className={`max-w-7xl mx-auto grid grid-cols-1 gap-8 ${souAdminUniversal ? "xl:grid-cols-3" : ""}`}>
       {/* FORMULÁRIO — exclusivo do Admin Universal */}
@@ -653,6 +728,16 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
                       >
                         {contaProtegida ? <Lock className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
                       </Button>
+                      {podeArquivar(usuario) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setArquivando(usuario)}
+                          title="Arquivar: guarda o cadastro e transfere os processos ativos"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="destructive"
@@ -671,7 +756,72 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
             })}
           </div>
         )}
+
+        {arquivados.length > 0 && (
+          <section className="pt-6 space-y-3">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              Arquivados ({arquivados.length})
+            </h4>
+            {arquivados.map((u) => {
+              const nome = nomeMilitarUsuario(u);
+              const idU = String(u.uid || u.id || "");
+              return (
+                <Card key={idU} className="p-4 bg-muted/40 border-dashed">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground">{nome}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {u.setor}
+                        {u.arquivadoEm ? ` · arquivado em ${new Date(u.arquivadoEm).toLocaleDateString("pt-BR")}` : ""}
+                        {u.arquivadoPorNome ? ` por ${u.arquivadoPorNome}` : ""}
+                      </p>
+                      {u.motivoArquivamento && (
+                        <p className="mt-1 text-xs text-muted-foreground">Motivo: {u.motivoArquivamento}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onAbrirArquivo && (
+                        <Button size="sm" variant="outline" onClick={() => onAbrirArquivo(nome)}>
+                          Ver arquivo
+                        </Button>
+                      )}
+                      {souAdminUniversal && (!ehChefeGeral(u) || podeMexerNaContaDoDono) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={reativandoId === idU}
+                          onClick={() => reativarUsuario(u)}
+                          title="Reativar o acesso deste integrante"
+                        >
+                          <ArchiveRestore className="h-3.5 w-3.5 mr-1" /> Reativar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </section>
+        )}
       </div>
+
+      {arquivando && onRedistribuirProcesso && (
+        <ArquivarAssessorDialog
+          open
+          onOpenChange={(aberto) => {
+            if (!aberto) setArquivando(null);
+          }}
+          alvo={arquivando}
+          equipe={usuarios}
+          processos={processos}
+          ferias={ferias}
+          onRedistribuirProcesso={onRedistribuirProcesso}
+          onArquivado={() => {
+            setArquivando(null);
+            void carregarUsuarios();
+          }}
+        />
+      )}
     </div>
   );
 }

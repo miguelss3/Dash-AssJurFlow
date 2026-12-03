@@ -15,6 +15,7 @@ import {
   Users,
   Printer,
   Plane,
+  Archive,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ import { MesaTrabalho } from "@/components/MesaTrabalho";
 import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
 import type { SiteSettings } from "@/types/siteSettings";
 import { statusPrazo, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
+import { acrescentarParticipantes } from "@/lib/arquivamento";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
@@ -65,6 +67,9 @@ const GestaoEquipe = lazy(() =>
 );
 const FeriasMilitares = lazy(() =>
   import("@/components/FeriasMilitares").then((m) => ({ default: m.FeriasMilitares })),
+);
+const ArquivoEquipe = lazy(() =>
+  import("@/components/ArquivoEquipe").then((m) => ({ default: m.ArquivoEquipe })),
 );
 const AjustesSite = lazy(() =>
   import("@/components/AjustesSite").then((m) => ({ default: m.AjustesSite })),
@@ -161,7 +166,7 @@ export const Route = createFileRoute("/")({
   },
 });
 
-type Aba = "mesa" | "prazos" | "ajustes" | "indicadores" | "equipe" | "ferias";
+type Aba = "mesa" | "prazos" | "ajustes" | "indicadores" | "equipe" | "ferias" | "arquivo";
 type FiltroTipo = "todos" | "DU" | "PA";
 
 function normalizarSetor(valor: unknown): "DU" | "PA" | "" {
@@ -281,6 +286,7 @@ function Index() {
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>("todos");
   const [busca, setBusca] = useState("");
   const [aba, setAba] = useState<Aba>("mesa");
+  const [arquivoNomeInicial, setArquivoNomeInicial] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [, startTransition] = useTransition();
   const [perfilOpen, setPerfilOpen] = useState(false);
@@ -550,6 +556,10 @@ function Index() {
       ferias: {
         titulo: "Férias de Militares",
         descricao: "Registre períodos de férias e redistribua os processos de quem está ausente.",
+      },
+      arquivo: {
+        titulo: "Arquivo da Equipe",
+        descricao: "Consulte tudo o que passou por cada integrante, ativo ou arquivado. Somente leitura.",
       },
     };
 
@@ -840,17 +850,25 @@ function Index() {
   const handleRedistribuir = async (
     processoId: string,
     novoResponsavel: string,
-    opcoes?: { situacaoFluxo?: string; mensagemHistorico?: string },
+    opcoes?: { situacaoFluxo?: string; mensagemHistorico?: string; silencioso?: boolean },
   ) => {
     if (bloquearSeObservador()) return;
     const retrocessoFluxo = opcoes?.situacaoFluxo;
-    const toastId = toast.loading(
-      retrocessoFluxo
-        ? "Retrocedendo fluxo do processo..."
-        : novoResponsavel?.trim()
-          ? "Redistribuindo processo..."
-          : "Removendo distribuição...",
-    );
+    // Em lote (arquivamento de assessor) o chamador mostra um resumo próprio:
+    // sem toasts individuais e propagando a falha para ele tratar.
+    const silencioso = opcoes?.silencioso === true;
+    const toastId = silencioso
+      ? undefined
+      : toast.loading(
+          retrocessoFluxo
+            ? "Retrocedendo fluxo do processo..."
+            : novoResponsavel?.trim()
+              ? "Redistribuindo processo..."
+              : "Removendo distribuição...",
+        );
+    const dispensarToast = () => {
+      if (toastId !== undefined) toast.dismiss(toastId);
+    };
     try {
       const { db } = await import("@/lib/firebase");
       const { collection, addDoc, getDocs, query, updateDoc, where } =
@@ -858,7 +876,7 @@ function Index() {
 
       const processo = processos.find((p) => p.id === processoId);
       if (!processo) {
-        toast.dismiss(toastId);
+        dispensarToast();
         return;
       }
 
@@ -873,8 +891,10 @@ function Index() {
           (f) => f.nomeMilitar === novoResponsavel.trim() && f.dataInicio <= hojeCivil && hojeCivil < f.dataRetorno,
         );
         if (feriasBloqueio) {
-          toast.dismiss(toastId);
-          toast.error(`Caixa bloqueada: ${novoResponsavel} está de férias até ${formatarData(feriasBloqueio.dataRetorno)}.`);
+          dispensarToast();
+          const aviso = `Caixa bloqueada: ${novoResponsavel} está de férias até ${formatarData(feriasBloqueio.dataRetorno)}.`;
+          if (silencioso) throw new Error(aviso);
+          toast.error(aviso);
           return;
         }
       }
@@ -894,6 +914,7 @@ function Index() {
 
       const patchProcesso: Partial<Processo> = {
         responsavel: novoResponsavel,
+        participantes: acrescentarParticipantes(processo.participantes, processo.responsavel, novoResponsavel),
         descricao: msgHistorico,
         atualizadoEm: agoraISO,
         atualizadoPorNome: autorNome,
@@ -1014,15 +1035,21 @@ function Index() {
       })();
 
       await atualizarProcessoPromise;
-      toast.success(msgHistorico, { id: toastId });
-      Promise.all([
+      if (!silencioso) toast.success(msgHistorico, { id: toastId });
+      const posProcessamento = Promise.all([
         sincronizarDistribuicaoPromise,
         registrarMovimentacao(processoId, msgHistorico),
-      ]).catch((error) => {
-        console.error("❌ Erro em pós-processamento da redistribuição:", error);
-      });
+      ]);
+      if (silencioso) {
+        await posProcessamento;
+      } else {
+        posProcessamento.catch((error) => {
+          console.error("❌ Erro em pós-processamento da redistribuição:", error);
+        });
+      }
     } catch (error) {
       console.error("❌ Erro ao redistribuir processo:", error);
+      if (silencioso) throw error;
       toast.error("Não foi possível redistribuir o processo.", { id: toastId });
     }
   };
@@ -1311,6 +1338,7 @@ function Index() {
     { id: "prazos", label: "Controle de Prazos", icon: Calendar },
     { id: "equipe", label: "Gestão da Equipe", icon: Users },
     { id: "ferias", label: "Férias de Militares", icon: Plane },
+    { id: "arquivo", label: "Arquivo da Equipe", icon: Archive },
     ...(ehChefeGeralEfetivo ? [{ id: "ajustes" as const, label: "Ajustes do Site", icon: Settings }] : []),
   ];
 
@@ -1339,7 +1367,7 @@ function Index() {
       return;
     }
     // Permite aba 'prazos', 'ajustes', 'equipe' e 'ferias' mesmo que não estejam em tabs
-    if (aba !== "prazos" && aba !== "ajustes" && aba !== "equipe" && aba !== "ferias" && !tabs.some((t) => t.id === aba)) {
+    if (aba !== "prazos" && aba !== "ajustes" && aba !== "equipe" && aba !== "ferias" && aba !== "arquivo" && !tabs.some((t) => t.id === aba)) {
       setAba("mesa");
     }
   }, [tabs, aba, ehChefeGeralEfetivo]);
@@ -1743,7 +1771,28 @@ function Index() {
 
           {aba === "equipe" && (
             <Suspense fallback={<TabLoading label="Carregando gestão da equipe..." />}>
-              <GestaoEquipe ehAdminUniversalEfetivo={ehAdminUniversalEfetivo} podeGerenciarEquipe={ehChefeGeralEfetivo} />
+              <GestaoEquipe
+                ehAdminUniversalEfetivo={ehAdminUniversalEfetivo}
+                podeGerenciarEquipe={ehChefeGeralEfetivo}
+                processos={processos}
+                ferias={ferias}
+                onRedistribuirProcesso={handleRedistribuir}
+                onAbrirArquivo={(nome) => {
+                  setArquivoNomeInicial(nome);
+                  startTransition(() => setAba("arquivo"));
+                }}
+              />
+            </Suspense>
+          )}
+
+          {aba === "arquivo" && (
+            <Suspense fallback={<TabLoading label="Carregando arquivo da equipe..." />}>
+              <ArquivoEquipe
+                processos={processos}
+                ehAdmin={ehAdmin}
+                setorUsuario={setorUsuario}
+                nomeInicial={arquivoNomeInicial}
+              />
             </Suspense>
           )}
 
