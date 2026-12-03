@@ -141,6 +141,19 @@ export const descricaoAssinatura = (params: {
   return `${inicio}. ${fim}`;
 };
 
+// Posição da situação na sequência do fluxo DU; o arraste no Kanban só pode
+// ir para uma etapa de índice MENOR (retroceder).
+export const etapaFluxoDU = (situacao?: string): number => {
+  const ordem: Record<SituacaoFluxoDU, number> = {
+    MESA_ASSESSOR: 0,
+    CHEFIA_DILIGENCIA: 1,
+    AGUARDANDO_ASSINATURA: 2,
+    AGUARDANDO_RESPOSTA: 3,
+    FINALIZADO: 4,
+  };
+  return ordem[normalizeSituacao(situacao)] ?? 0;
+};
+
 // Mapeia QUALQUER estado legado para um dos 4 estados ativos do V2.1.
 export const normalizeSituacao = (situacao?: string): SituacaoFluxoDU => {
   switch (situacao) {

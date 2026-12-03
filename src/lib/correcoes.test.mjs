@@ -1,0 +1,205 @@
+// Verificação das correções F1–F15 e N1–N6 (lógica pura, sem Firebase).
+// Rodar com: npx tsx --test src/lib/correcoes.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  avisoPrazoAposFatal,
+  descricaoAssinatura,
+  etapaFluxoDU,
+  formatarNumeroExterno,
+  normalizeSituacao,
+  rotuloDocumento,
+  LABEL_SITUACAO,
+} from "../components/modals/AcoesDUModalNovo/shared.ts";
+import { getBadgeSituacaoDUContextual } from "./utils.ts";
+import { calcularPrazoInternoDU } from "./prazo.ts";
+import {
+  abrirReiteracao,
+  contarReiteracoes,
+  dataCurta,
+  listaReiteracoes,
+  reiteracaoPendente,
+  registrarEnvio,
+  ultimaReiteracaoEnviada,
+  ultimoEnvioHistorico,
+} from "./reiteracoes.ts";
+
+// ---------------------------------------------------------------- F1
+test("F1: aviso quando o prazo de resposta passa do fatal (15/12 × 20/12)", () => {
+  assert.match(avisoPrazoAposFatal("2026-12-20", "2026-12-15"), /ultrapassa o prazo fatal.*15\/12\/2026/);
+});
+test("F1: sem aviso quando resposta <= fatal ou faltando um dos dois", () => {
+  assert.equal(avisoPrazoAposFatal("2026-12-15", "2026-12-15"), null);
+  assert.equal(avisoPrazoAposFatal("2026-12-10", "2026-12-15"), null);
+  assert.equal(avisoPrazoAposFatal("", "2026-12-15"), null);
+  assert.equal(avisoPrazoAposFatal("2026-12-20", undefined), null);
+});
+
+// ---------------------------------------------------------------- F3
+test("F3: arrastar só pode retroceder (índice de etapa menor)", () => {
+  assert.ok(etapaFluxoDU("MESA_ASSESSOR") < etapaFluxoDU("AGUARDANDO_ASSINATURA"), "avançar = bloqueado");
+  assert.ok(etapaFluxoDU("CHEFIA_DILIGENCIA") < etapaFluxoDU("AGUARDANDO_RESPOSTA"));
+  assert.ok(etapaFluxoDU("AGUARDANDO_RESPOSTA") > etapaFluxoDU("CHEFIA_DILIGENCIA"), "retroceder = permitido");
+  assert.ok(etapaFluxoDU("AGUARDANDO_ASSINATURA") > etapaFluxoDU("enviado_admin"));
+  assert.equal(etapaFluxoDU("enviado_admin"), etapaFluxoDU("CHEFIA_DILIGENCIA"));
+  assert.equal(etapaFluxoDU("CHEFIA_DEFESA"), etapaFluxoDU("CHEFIA_DILIGENCIA"));
+  assert.equal(etapaFluxoDU(undefined), 0);
+});
+
+// ---------------------------------------------------------------- F4
+test("F4: prazo interno é sempre derivado do fatal (nunca diverge)", () => {
+  // Fatais citados no relato: 10/12, 14/12 e 18/12 com entrada em 01/11.
+  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-11-01"), "2026-12-08");
+  assert.equal(calcularPrazoInternoDU("2026-12-14", "2026-11-01"), "2026-12-11"); // 12/12 é sábado → sexta
+  assert.equal(calcularPrazoInternoDU("2026-12-18", "2026-11-01"), "2026-12-16");
+  assert.equal(calcularPrazoInternoDU("", "2026-11-01"), "");
+});
+
+// ---------------------------------------------------------------- F14
+test("F14: card na Mesa do Chefe mostra 'Mesa do Chefe', não 'Mesa do Assessor'", () => {
+  const b = getBadgeSituacaoDUContextual({ situacaoFluxo: "CHEFIA_DILIGENCIA", status: "Mesa do Chefe", responsavel: "Cap Fulano" });
+  assert.equal(b, "Mesa do Chefe");
+});
+test("F14: sem assessor, o status é 'Aguardando Distribuição' (nunca 'Na Chefia')", () => {
+  assert.equal(
+    getBadgeSituacaoDUContextual({ situacaoFluxo: "CHEFIA_DILIGENCIA", status: "Na Chefia", responsavel: "" }),
+    "Aguardando Distribuição",
+  );
+  assert.equal(
+    getBadgeSituacaoDUContextual({ situacaoFluxo: undefined, status: "Aguardando Distribuição", responsavel: "" }),
+    "Aguardando Distribuição",
+  );
+  assert.equal(
+    getBadgeSituacaoDUContextual({ situacaoFluxo: undefined, status: "andamento", responsavel: "" }),
+    "Aguardando Distribuição",
+  );
+});
+test("F14: demais estados continuam corretos", () => {
+  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "MESA_ASSESSOR", status: "x", responsavel: "Cap Fulano" }), "Mesa do Assessor");
+  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "AGUARDANDO_RESPOSTA", status: "x", responsavel: "Cap Fulano" }), "Aguardando Resposta");
+  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "AGUARDANDO_ASSINATURA", status: "x", responsavel: "Cap Fulano" }), "Aguardando Assinatura");
+  assert.equal(LABEL_SITUACAO.CHEFIA_DILIGENCIA, "Mesa do Chefe");
+  assert.equal(normalizeSituacao("enviado_admin"), "CHEFIA_DILIGENCIA");
+});
+
+// ---------------------------------------------------------------- N5
+test("N5: prefixo não duplica ('DIEx nº DIEx nº …')", () => {
+  assert.equal(rotuloDocumento("DIEx", "TESTE-1/2026"), "DIEx nº TESTE-1/2026");
+  assert.equal(rotuloDocumento("DIEx", "DIEx nº TESTE-1/2026"), "DIEx nº TESTE-1/2026");
+  assert.equal(rotuloDocumento("DIEx", "DIEx 045/2026"), "DIEx 045/2026");
+  assert.equal(rotuloDocumento("Ofício", "Ofício nº 9/2026"), "Ofício nº 9/2026");
+  assert.equal(rotuloDocumento("Ofício", "oficio 9/2026"), "oficio 9/2026");
+  assert.equal(
+    formatarNumeroExterno({
+      incluiDiexExterno: true, numeroDiexExterno: "DIEx nº TESTE-1/2026",
+      incluiOficioExterno: true, numeroOficioExterno: "Ofício nº TESTE-OF-1/2026",
+    }),
+    "DIEx nº TESTE-1/2026 e Ofício nº TESTE-OF-1/2026",
+  );
+  assert.equal(
+    formatarNumeroExterno({
+      incluiDiexExterno: true, numeroDiexExterno: "TESTE-1/2026",
+      incluiOficioExterno: false, numeroOficioExterno: "",
+    }),
+    "DIEx nº TESTE-1/2026",
+  );
+});
+
+// ---------------------------------------------------------------- Reiterações / N4
+test("Reiterações: pedido + 2 reiterações (DIEx+Ofício) → 4 documentos em 3 linhas, etiquetadas", () => {
+  let pedido = {};
+
+  // Pedido original (Chefe assina, só DIEx).
+  let envio = registrarEnvio(pedido, { numero: "DIEx 100/2026", assinadoPor: "chefe", dataEnvio: "2026-12-01", prazo: "2026-12-08", acao: "DILIGENCIA" });
+  assert.equal(envio.rotulo, "Pedido original");
+  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
+  assert.equal(contarReiteracoes(pedido), 0);
+
+  // 1ª reiteração aberta (devolução) → ainda sem documento.
+  let aberta = abrirReiteracao(pedido, "2026-12-09T10:00:00Z");
+  assert.equal(aberta.aberta, true);
+  pedido = { ...pedido, reiteracoes: aberta.total, reiteracoesLista: aberta.lista };
+  assert.equal(reiteracaoPendente(pedido).ordem, 1);
+  assert.equal(ultimoEnvioHistorico(pedido).numero, "DIEx 100/2026");
+  assert.equal(ultimoEnvioHistorico(pedido).prazo, "2026-12-08");
+
+  // Comandante assina DIEx + Ofício → UMA linha combinada, vinculada à 1ª reiteração.
+  const combinado = "DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026";
+  envio = registrarEnvio(pedido, { numero: combinado, diex: "TESTE-REIT-1/2026", oficio: "TESTE-REIT-OF-1/2026", assinadoPor: "cmt", dataEnvio: "2026-12-10", prazo: "2026-12-14", acao: "DILIGENCIA" });
+  assert.equal(envio.rotulo, "1ª reiteração");
+  assert.equal(envio.ordem, 1);
+  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
+  assert.equal(reiteracaoPendente(pedido), null);
+  assert.equal(ultimaReiteracaoEnviada(pedido).numero, combinado);
+  assert.equal(ultimaReiteracaoEnviada(pedido).prazo, "2026-12-14");
+  assert.equal(dataCurta(ultimaReiteracaoEnviada(pedido).prazo), "14/12");
+
+  // 2ª reiteração.
+  aberta = abrirReiteracao(pedido, "2026-12-15T10:00:00Z");
+  pedido = { ...pedido, reiteracoes: aberta.total, reiteracoesLista: aberta.lista };
+  assert.equal(reiteracaoPendente(pedido).ordem, 2);
+  envio = registrarEnvio(pedido, { numero: "DIEx nº R2/2026", assinadoPor: "chefe", dataEnvio: "2026-12-16", prazo: "2026-12-22", acao: "DILIGENCIA" });
+  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
+
+  assert.equal(contarReiteracoes(pedido), 2, "contador = tamanho da lista");
+  assert.equal(pedido.numeroDiexHistorico.length, 3, "sem linhas duplicadas (N4)");
+  assert.deepEqual(
+    pedido.numeroDiexHistorico.map((h) => h.rotulo),
+    ["Pedido original", "1ª reiteração", "2ª reiteração"],
+  );
+  assert.ok(!pedido.numeroDiexHistorico.some((h) => h.numero === "TESTE-REIT-1/2026"), "documentos não aparecem soltos");
+});
+
+test("Reiterações: devolução automática + marcação do assessor não contam duas vezes", () => {
+  const robo = abrirReiteracao({}, "2026-12-09T10:00:00Z");
+  const pedido = { reiteracoes: robo.total, reiteracoesLista: robo.lista };
+  const assessor = abrirReiteracao(pedido, "2026-12-09T11:00:00Z");
+  assert.equal(assessor.aberta, false);
+  assert.equal(assessor.total, 1);
+  assert.equal(assessor.lista.length, 1);
+});
+
+test("Reiterações: processo antigo (só contador) mantém o total e a nova reiteração é a 3ª", () => {
+  const legado = { reiteracoes: 2, numeroDiexHistorico: ["DIEx a", "DIEx b", "DIEx c"] };
+  assert.equal(contarReiteracoes(legado), 2);
+  assert.equal(listaReiteracoes(legado).length, 0);
+  const aberta = abrirReiteracao(legado, "2026-12-20T00:00:00Z");
+  assert.equal(aberta.total, 3);
+  assert.equal(aberta.lista[0].ordem, 3);
+});
+
+test("Resposta definitiva não consome a reiteração pendente e recebe etiqueta própria", () => {
+  const aberta = abrirReiteracao({}, "2026-12-09T10:00:00Z");
+  const pedido = { reiteracoes: 1, reiteracoesLista: aberta.lista };
+  const r = registrarEnvio(pedido, { numero: "Ofício 7/2026", dataEnvio: "2026-12-11", acao: "DEFESA" });
+  assert.equal(r.rotulo, "Resposta definitiva");
+  assert.equal(r.ordem, null);
+  assert.equal(r.lista[0].numero, undefined);
+});
+
+test("Envio com número repetido não duplica a linha do histórico", () => {
+  const primeiro = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
+  const segundo = registrarEnvio({ numeroDiexHistorico: primeiro.historico }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-02", acao: "DILIGENCIA" });
+  assert.equal(segundo.historico.length, 1);
+});
+
+// ---------------------------------------------------------------- Chat (item 3)
+test("Chat: mensagem de assinatura de reiteração e de pedido comum", () => {
+  assert.equal(
+    descricaoAssinatura({
+      numero: "DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026",
+      autoridade: "Comandante",
+      ordemReiteracao: 1,
+      prazoISO: "2026-12-14",
+    }),
+    "1ª reiteração assinada por Comandante: DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026. Prazo até 14/12/2026.",
+  );
+  assert.equal(
+    descricaoAssinatura({ numero: "DIEx nº 5/2026", autoridade: "CHEM", prazoISO: "2026-12-14" }),
+    "Documento DIEx nº 5/2026 assinado por CHEM. Prazo até 14/12/2026.",
+  );
+  assert.equal(
+    descricaoAssinatura({ numero: "DIEx nº 5/2026", autoridade: "CHEM" }),
+    "Documento DIEx nº 5/2026 assinado por CHEM. Sem prazo.",
+  );
+});

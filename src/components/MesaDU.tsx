@@ -18,7 +18,7 @@ import type { SiteSettings } from "@/types/siteSettings";
 import { DEFAULT_DU_BOARD_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes, statusPrazo } from "@/lib/prazo";
 import { toast } from "sonner";
-import { normalizeSituacao } from "./modals/AcoesDUModalNovo/shared";
+import { etapaFluxoDU } from "./modals/AcoesDUModalNovo/shared";
 
 interface Props {
   processos: Processo[];
@@ -168,14 +168,8 @@ export function MesaDU({
       // Assinatura) pulava despacho, aprovação da Chefia e assinatura sem
       // número de documento nem prazo; essas etapas só se cumprem pelo
       // "Despachar / Encaminhar" do modal de Ações.
-      const ORDEM_ETAPA: Record<string, number> = {
-        MESA_ASSESSOR: 0,
-        CHEFIA_DILIGENCIA: 1,
-        AGUARDANDO_ASSINATURA: 2,
-        AGUARDANDO_RESPOSTA: 3,
-      };
-      const etapaAtual = ORDEM_ETAPA[normalizeSituacao(processoAtual?.pedidoSubsidios?.situacaoFluxo)] ?? 0;
-      const etapaDestino = ORDEM_ETAPA[normalizeSituacao(situacaoFluxo)] ?? 0;
+      const etapaAtual = etapaFluxoDU(processoAtual?.pedidoSubsidios?.situacaoFluxo);
+      const etapaDestino = etapaFluxoDU(situacaoFluxo);
       if (etapaDestino === etapaAtual) {
         setActiveId(null);
         setActiveProcesso(null);
