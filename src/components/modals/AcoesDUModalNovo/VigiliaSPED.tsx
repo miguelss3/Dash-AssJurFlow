@@ -6,12 +6,14 @@ import {
   DOC_LABEL_CLASS,
   LABEL_ASSINATURA_DESTINO,
   avisoPrazoNaoUtil,
+  avisoPrazoAposFatal,
   docContainerClass,
   docRadioClass,
 } from "./shared";
 import { CamposDocumento } from "./CamposDocumento";
 
 interface VigiliaSPEDProps {
+  prazoFatal?: string;
   assinaturaDestino: AssinaturaDestino;
   numeroDocumentoDU: string;
   setNumeroDocumentoDU: (v: string) => void;
@@ -33,6 +35,7 @@ interface VigiliaSPEDProps {
 // Encaminhar" no rodapé executa diretamente o registro (com prazo → AGUARDANDO
 // _RESPOSTA, sem prazo → MESA_ASSESSOR), eliminando os 2 estágios anteriores.
 export function VigiliaSPED({
+  prazoFatal,
   assinaturaDestino,
   numeroDocumentoDU,
   setNumeroDocumentoDU,
@@ -108,6 +111,9 @@ export function VigiliaSPED({
             />
             {avisoPrazoNaoUtil(dataPrazo) && (
               <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+            )}
+            {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
+              <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
             )}
           </section>
         )}

@@ -13,7 +13,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
-import { dataCivilAtual, diaUtilAnteriorOuIgual, ehDiaUtil, formatarData } from "@/lib/prazo";
+import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData } from "@/lib/prazo";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
@@ -48,30 +48,6 @@ const sanitizarPayload = (obj: unknown): unknown => {
   }
   return obj;
 };
-
-// Prazo interno = 2 dias antes do prazo fatal. Quando isso cair antes da
-// data de entrada (prazo fatal muito próximo, sem os 2 dias de folga),
-// usa o próprio prazo fatal — nunca um prazo interno "no passado". Em
-// qualquer um dos dois casos, se o resultado cair em fim de semana ou
-// feriado nacional, volta pro dia útil anterior (ver diaUtilAnteriorOuIgual
-// em @/lib/prazo) — nunca marca prazo interno pra um dia sem expediente.
-function calcularPrazoInternoDU(prazoFatal: string, dataEntrada: string): string {
-  if (!prazoFatal) return "";
-  const dFatal = new Date(`${prazoFatal}T00:00:00`);
-  if (Number.isNaN(dFatal.getTime())) return "";
-
-  const dInterno = new Date(dFatal);
-  dInterno.setDate(dInterno.getDate() - 2);
-
-  const dEntrada = dataEntrada ? new Date(`${dataEntrada}T00:00:00`) : null;
-  if (dEntrada && !Number.isNaN(dEntrada.getTime()) && dInterno < dEntrada) {
-    return diaUtilAnteriorOuIgual(prazoFatal);
-  }
-
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const candidato = `${dInterno.getFullYear()}-${pad(dInterno.getMonth() + 1)}-${pad(dInterno.getDate())}`;
-  return diaUtilAnteriorOuIgual(candidato);
-}
 
 const inferirSetorPorCampos = (...valores: Array<unknown>): "DU" | "PA" | "" => {
   const candidatos = valores
@@ -196,12 +172,12 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
       toast.error("Informe a parte.");
       return;
     }
-    if (!origemDU) {
-      toast.error("Selecione a origem do processo DU.");
-      return;
-    }
     if (!assunto.trim()) {
       toast.error("Selecione o assunto principal do processo DU.");
+      return;
+    }
+    if (!origemDU) {
+      toast.error("Selecione a origem do processo DU.");
       return;
     }
 
@@ -287,6 +263,10 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         isMS,
         prazoInternoDU: prazoInternoDU || null,
         prazoFatalDU: prazoFatalDU || null,
+        // Na edição, também zera os espelhos legados: versões antigas do
+        // fluxo gravavam o "prazo de resposta" nesses campos, e o mapeamento
+        // (useProcessos) cai neles quando prazoFatalDU está vazio.
+        ...(processo?.id ? { prazoFatal: prazoFatalDU || null, finalPrazo: prazoFatalDU || null } : {}),
         notificacaoAdminPendente: true,
         notificacaoAdminEm: agoraISO,
         notificacaoAdminPorNome: autorCadastro,
@@ -475,7 +455,9 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">NUP / SAPIENS / Nº Documento</Label>
+              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
+                NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
+              </Label>
               <Input
                 id="numeroProcesso"
                 value={numeroProcesso}
@@ -485,7 +467,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado</Label>
+              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
               <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
             </div>
           </div>

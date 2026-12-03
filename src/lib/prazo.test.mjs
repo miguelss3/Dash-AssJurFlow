@@ -9,6 +9,7 @@ import { format } from "date-fns";
 import {
   calcularFaixasProrrogacaoPA,
   calcularPrazoFinalPA,
+  calcularPrazoInternoDU,
   mesAtualLocal,
   validarProrrogacoesPA,
 } from "./prazo.ts";
@@ -106,3 +107,17 @@ for (const diaSimulado of DIAS_DE_REFERENCIA) {
     }
   });
 }
+
+test("Prazo interno DU: 2 dias antes do fatal, recuando para dia útil", () => {
+  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-11-01"), "2026-12-08");
+  // 07/12 (segunda) − 2 dias cai no sábado 05/12 → recua para sexta 04/12.
+  assert.equal(calcularPrazoInternoDU("2026-12-07", "2026-11-01"), "2026-12-04");
+});
+
+test("Prazo interno DU: sem folga desde a entrada, usa o próprio fatal", () => {
+  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-12-09"), "2026-12-10");
+});
+
+test("Prazo interno DU: sem prazo fatal, retorna vazio", () => {
+  assert.equal(calcularPrazoInternoDU("", "2026-11-01"), "");
+});

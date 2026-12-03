@@ -44,7 +44,7 @@ import { MesaTrabalho } from "@/components/MesaTrabalho";
 import { IAChatBox } from "@/components/IAChatBox";
 import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
 import type { SiteSettings } from "@/types/siteSettings";
-import { statusPrazo, formatarData } from "@/lib/prazo";
+import { statusPrazo, formatarData, calcularPrazoInternoDU } from "@/lib/prazo";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
@@ -944,6 +944,18 @@ function Index() {
             // senão o campo de resposta já vinha preenchido com o fantasma.
             ...(retrocessoFluxo === "AGUARDANDO_RESPOSTA" ? { numeroRecebido: "" } : {}),
           };
+          // O Kanban também classifica pelo texto de `status`; deixá-lo no
+          // valor antigo faz o card ficar numa coluna e o rótulo em outra.
+          if (setorNorm === "DU") {
+            const STATUS_POR_SITUACAO: Record<string, string> = {
+              MESA_ASSESSOR: "Mesa do Assessor",
+              enviado_admin: "Mesa do Chefe",
+              AGUARDANDO_ASSINATURA: "Aguardando Assinatura no SPED",
+              AGUARDANDO_RESPOSTA: "Aguardando Resposta",
+            };
+            const statusNovo = STATUS_POR_SITUACAO[retrocessoFluxo];
+            if (statusNovo) patchProcesso.status = statusNovo as Processo["status"];
+          }
         }
       }
 
@@ -1206,6 +1218,8 @@ function Index() {
         patch.prazoFatal = novoPrazoFatal;
         if (setor === "DU") {
           patch.prazoFatalDU = novoPrazoFatal;
+          patch.finalPrazo = novoPrazoFatal;
+          patch.prazoInternoDU = calcularPrazoInternoDU(novoPrazoFatal, processo.dataEntrada) || null;
         }
       }
 

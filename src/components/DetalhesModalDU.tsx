@@ -20,7 +20,8 @@ import {
   ArrowDownLeft,
   type LucideIcon,
 } from "lucide-react";
-import { formatarData, diasRestantes } from "@/lib/prazo";
+import { formatarData, diasRestantes, calcularPrazoInternoDU } from "@/lib/prazo";
+import { avisoPrazoAposFatal } from "@/components/modals/AcoesDUModalNovo/shared";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { useEffect, useState } from "react";
@@ -108,7 +109,6 @@ function construirListaRecebidos(processo: Processo): string[] {
 export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalDUProps) {
   const [editandoPrazosDU, setEditandoPrazosDU] = useState(false);
   const [savingPrazosDU, setSavingPrazosDU] = useState(false);
-  const [prazoInternoEdit, setPrazoInternoEdit] = useState("");
   const [prazoFatalEdit, setPrazoFatalEdit] = useState("");
   const [prazoRespostaEdit, setPrazoRespostaEdit] = useState("");
   const [editandoEnviados, setEditandoEnviados] = useState(false);
@@ -122,7 +122,6 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
 
   useEffect(() => {
     if (!open || !processo) return;
-    setPrazoInternoEdit(processo.prazo || "");
     setPrazoFatalEdit(processo.prazoFatal || "");
     setPrazoRespostaEdit(processo.pedidoSubsidios?.prazoResposta || "");
     setEditandoPrazosDU(false);
@@ -173,10 +172,16 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
     try {
       setSavingPrazosDU(true);
       const processoRef = doc(db, "processos", processo.id);
+      // O prazo fatal de um DU é lido de `prazoFatalDU` (ver useProcessos);
+      // gravar só `prazoFatal` aqui não surtia efeito. O prazo interno é
+      // sempre derivado do fatal, então é recalculado junto.
       await updateDoc(processoRef, sanitizarPatch({
-        prazo: prazoInternoEdit,
+        prazoFatalDU: prazoFatalEdit,
         prazoFatal: prazoFatalEdit,
+        finalPrazo: prazoFatalEdit,
+        prazoInternoDU: calcularPrazoInternoDU(prazoFatalEdit, processo.dataEntrada),
         "pedidoSubsidios.prazoResposta": prazoRespostaEdit,
+        "pedidoSubsidios.dataPrazo": prazoRespostaEdit,
         atualizadoEm: new Date().toISOString(),
       }));
       setEditandoPrazosDU(false);
@@ -694,6 +699,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                                   <Input
                                     type="date"
                                     value={item.dataRecebimento}
+                                    max={dataCivilAtual()}
                                     onChange={(e) => setRecebidosEdit((prev) => prev.map((r, i) => i === idx ? { ...r, dataRecebimento: e.target.value } : r))}
                                     onClick={abrirPickerNativo}
                                     onFocus={abrirPickerNativo}
@@ -772,7 +778,6 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                         className="h-7 px-2 text-[11px]"
                         onClick={() => {
                           setEditandoPrazosDU(false);
-                          setPrazoInternoEdit(processo.prazo || "");
                           setPrazoFatalEdit(processo.prazoFatal || "");
                           setPrazoRespostaEdit(processo.pedidoSubsidios?.prazoResposta || "");
                         }}
@@ -798,7 +803,8 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                   <div className="grid grid-cols-1 gap-3">
                     <div className="space-y-1.5">
                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Interno</label>
-                      <Input type="date" value={prazoInternoEdit} onChange={(e) => setPrazoInternoEdit(e.target.value)} />
+                      <Input type="date" value={calcularPrazoInternoDU(prazoFatalEdit, processo.dataEntrada)} disabled className="disabled:opacity-100 disabled:cursor-not-allowed bg-muted" />
+                      <p className="text-[11px] text-slate-500">Calculado a partir do prazo fatal.</p>
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Fatal</label>
@@ -807,6 +813,9 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                     <div className="space-y-1.5">
                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Subsídios</label>
                       <Input type="date" value={prazoRespostaEdit} onChange={(e) => setPrazoRespostaEdit(e.target.value)} />
+                      {avisoPrazoAposFatal(prazoRespostaEdit, prazoFatalEdit) && (
+                        <p className="text-[11px] font-semibold text-amber-700">{avisoPrazoAposFatal(prazoRespostaEdit, prazoFatalEdit)}</p>
+                      )}
                     </div>
                   </div>
                 </div>

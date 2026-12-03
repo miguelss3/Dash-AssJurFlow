@@ -8,6 +8,7 @@ import {
   LABEL_ACAO,
   LABEL_ASSINATURA_DESTINO,
   avisoPrazoNaoUtil,
+  avisoPrazoAposFatal,
   docContainerClass,
   docRadioClass,
 } from "./shared";
@@ -15,6 +16,7 @@ import { CamposDocumento } from "./CamposDocumento";
 import { formatarData } from "@/lib/prazo";
 
 interface FormularioDespachoProps {
+  prazoFatal?: string;
   acaoPrincipal: AcaoPrincipal;
   setAcaoPrincipal: (v: AcaoPrincipal) => void;
   assinaturaDestino: AssinaturaDestino;
@@ -41,6 +43,7 @@ interface FormularioDespachoProps {
 // V2.7 — Apenas campos de formulário. Ações primárias (Despachar) e secundárias
 // (Finalizar) vivem no rodapé universal do orquestrador AcoesDUModalNovo.
 export function FormularioDespacho({
+  prazoFatal,
   acaoPrincipal,
   setAcaoPrincipal,
   assinaturaDestino,
@@ -193,6 +196,9 @@ export function FormularioDespacho({
             />
             {avisoPrazoNaoUtil(dataPrazo) && (
               <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+            )}
+            {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
+              <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
             )}
           </section>
         )}

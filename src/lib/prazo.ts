@@ -163,6 +163,28 @@ export function diaUtilAnteriorOuIgual(dataISO: string): string {
   return chaveDiaCivil(cursor);
 }
 
+// Prazo interno do DU = 2 dias antes do prazo fatal. Quando isso cair antes
+// da data de entrada (sem os 2 dias de folga), usa o próprio prazo fatal —
+// nunca um prazo interno "no passado". Em ambos os casos recua para o dia
+// útil anterior se cair em fim de semana ou feriado nacional. É a única fonte
+// do prazo interno: o card e o formulário de edição derivam dele, então
+// nunca divergem entre si nem do prazo fatal.
+export function calcularPrazoInternoDU(prazoFatal: unknown, dataEntrada?: unknown): string {
+  if (!prazoFatal) return "";
+  const dFatal = toDateLocal(prazoFatal);
+  if (!dFatal) return "";
+
+  const dInterno = new Date(dFatal);
+  dInterno.setDate(dInterno.getDate() - 2);
+
+  const dEntrada = dataEntrada ? toDateLocal(dataEntrada) : null;
+  if (dEntrada && chaveDiaCivil(dInterno) < chaveDiaCivil(dEntrada)) {
+    return diaUtilAnteriorOuIgual(chaveDiaCivil(dFatal));
+  }
+
+  return diaUtilAnteriorOuIgual(chaveDiaCivil(dInterno));
+}
+
 type ProrrogacaoPA = {
   dias?: number | null;
   inicio?: string | null;

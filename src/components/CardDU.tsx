@@ -289,6 +289,11 @@ const CardDUComponent = ({
                 <AlertCircle className="w-3 h-3" /> <span className="font-semibold">Fatal:</span> <span>{formatarData(p.prazoFatal)}</span>
               </div>
             )}
+            {p.pedidoSubsidios?.situacaoFluxo === "AGUARDANDO_RESPOSTA" && p.pedidoSubsidios?.prazoResposta && (
+              <div className="flex items-center gap-1 text-indigo-600">
+                <Clock className="w-3 h-3" /> <span className="font-semibold">Subsídios:</span> <span>{formatarData(p.pedidoSubsidios.prazoResposta)}</span>
+              </div>
+            )}
           </div>
 
           {(p.status === "concluido"
@@ -498,5 +503,6 @@ export const CardDU = memo(CardDUComponent, (prevProps, nextProps) => {
     && pPrev.atualizadoEm === pNext.atualizadoEm
     && (psPrev?.situacaoFluxo ?? null) === (psNext?.situacaoFluxo ?? null)
     && (psPrev?.reiteracoes ?? null) === (psNext?.reiteracoes ?? null)
+    && (psPrev?.prazoResposta ?? null) === (psNext?.prazoResposta ?? null)
   );
 });

@@ -30,6 +30,7 @@ import {
   LABEL_ASSINATURA_DESTINO,
   LABEL_SITUACAO,
   SituacaoFluxoDU,
+  avisoPrazoAposFatal,
   formatarNumeroExterno,
   normalizeSituacao,
 } from "./AcoesDUModalNovo/shared";
@@ -112,6 +113,14 @@ export function AcoesDUModalNovo({
   // ganhar um responsável, e o Kanban/modal passavam a mostrar status
   // divergentes entre si (ver MesaDU.tsx).
   const [temResponsavel, setTemResponsavel] = useState(true);
+  // Prazo fatal do processo (só leitura aqui): serve para avisar quando o
+  // prazo de resposta do pedido o ultrapassa.
+  const [prazoFatalProcesso, setPrazoFatalProcesso] = useState("");
+  // Só é possível registrar uma resposta recebida se houve um pedido de
+  // subsídios enviado (`solicitadoEm` é gravado ao entrar em
+  // AGUARDANDO_RESPOSTA); `dataSolicitacao` é o piso da data de recebimento.
+  const [temPedidoEnviado, setTemPedidoEnviado] = useState(false);
+  const [dataSolicitacao, setDataSolicitacao] = useState("");
   // V-fix F9 — Confirmação + motivo exigidos para encerrar manualmente.
   const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
   const [motivoFinalizacaoManual, setMotivoFinalizacaoManual] = useState("");
@@ -148,6 +157,17 @@ export function AcoesDUModalNovo({
         data?.finalizado === true || statusNorm === "concluido" || statusNorm === "concluído",
       );
       setTemResponsavel(Boolean(String(data?.responsavel || "").trim()));
+      setPrazoFatalProcesso(
+        String(data?.prazoFatalDU || data?.prazoFatal || data?.finalPrazo || "").slice(0, 10),
+      );
+      const solicitadoEm = String(pedido?.solicitadoEm || "").trim();
+      setTemPedidoEnviado(solicitadoEm.length > 0);
+      const dSolicitado = solicitadoEm ? new Date(solicitadoEm) : null;
+      setDataSolicitacao(
+        dSolicitado && !Number.isNaN(dSolicitado.getTime())
+          ? `${dSolicitado.getFullYear()}-${String(dSolicitado.getMonth() + 1).padStart(2, "0")}-${String(dSolicitado.getDate()).padStart(2, "0")}`
+          : "",
+      );
 
       setSituacaoFluxo(normalizeSituacao(pedido?.situacaoFluxo));
       setAcaoPrincipal((pedido?.acaoPrincipal as AcaoPrincipal) || "DILIGENCIA");
@@ -280,6 +300,9 @@ export function AcoesDUModalNovo({
     setPrazoAnterior("");
     setProcessoConcluido(false);
     setTemResponsavel(true);
+    setPrazoFatalProcesso("");
+    setTemPedidoEnviado(false);
+    setDataSolicitacao("");
     setTardioAberto(false);
     setNumeroRecebidoTardio("");
     setDataRecebidoTardio("");
@@ -481,17 +504,21 @@ export function AcoesDUModalNovo({
         },
       };
 
-      // V3.3 — Sincroniza o prazo fatal na raiz do documento para que o
-      // Kanban e o Calendário reflitam o prazo efetivo do fluxo. Mantém
-      // `finalPrazo` por compatibilidade com cards/relatórios legados.
-      if (prazoEfetivo && possuiPrazoEfetivo) {
-        payloadUpdate.prazoFatalDU = prazoEfetivo;
-        payloadUpdate.prazoFatal = prazoEfetivo;
-        payloadUpdate.finalPrazo = prazoEfetivo;
-      }
-
+      // O prazo de resposta do pedido de subsídios vive só em
+      // `pedidoSubsidios` (dataPrazo/prazoResposta). O prazo fatal do
+      // processo é definido no cadastro/reabertura e não pode ser
+      // sobrescrito por um despacho — antes, cada despacho/reiteração
+      // copiava o prazo de resposta para prazoFatal/prazoFatalDU/finalPrazo.
       await updateDoc(processoRef, sanitizar(payloadUpdate) as Record<string, unknown>);
       await registrarHistorico(descricao);
+
+      const avisoFatal = possuiPrazoEfetivo
+        ? avisoPrazoAposFatal(
+            prazoEfetivo,
+            String(dataAtual?.prazoFatalDU || dataAtual?.prazoFatal || dataAtual?.finalPrazo || ""),
+          )
+        : null;
+      if (avisoFatal) toast.warning(avisoFatal);
 
       setSituacaoFluxo(proximaSituacao);
       if (extras?.acaoPrincipal !== undefined) setAcaoPrincipal(extras.acaoPrincipal);
@@ -621,11 +648,16 @@ export function AcoesDUModalNovo({
 
   // Processo finalizado: `situacaoFluxo` cai no fallback "MESA_ASSESSOR" (ver
   // normalizeSituacao em shared.ts), o que exibiria "Mesa do Assessor" de
-  // forma enganosa aqui — sobrepõe com "Finalizado" quando é o caso.
-  const cabecalhoSituacao = useMemo(
-    () => (processoConcluido ? "Finalizado" : LABEL_SITUACAO[situacaoFluxo]),
-    [situacaoFluxo, processoConcluido],
-  );
+  // forma enganosa aqui — sobrepõe com "Finalizado" quando é o caso. Sem
+  // assessor, o Kanban coloca o card em "Aguardando Distribuição" (exceto nas
+  // colunas de Assinatura/Resposta), então o cabeçalho segue a mesma regra.
+  const cabecalhoSituacao = useMemo(() => {
+    if (processoConcluido) return "Finalizado";
+    if (!temResponsavel && (situacaoFluxo === "MESA_ASSESSOR" || situacaoFluxo === "CHEFIA_DILIGENCIA")) {
+      return "Aguardando Distribuição";
+    }
+    return LABEL_SITUACAO[situacaoFluxo];
+  }, [situacaoFluxo, processoConcluido, temResponsavel]);
 
   // ---------------- V2.7 — Handler Universal "Despachar / Encaminhar" ----------------
   // Roteia a transição com base em (situacaoFluxo, papel, signatário). Mantém
@@ -871,10 +903,11 @@ export function AcoesDUModalNovo({
     }
   };
 
-  // V3.6 — Registra uma resposta que chegou depois do Robô Vigia já ter
-  // devolvido o processo à mesa do assessor (2 dias de tolerância vencidos).
+  // Registra uma resposta recebida fora do fluxo ativo (o Robô Vigia já
+  // devolveu o processo à mesa do assessor, ou o processo já foi concluído).
   // Só adiciona o documento à lista de Recebidos e ao histórico — não mexe
-  // no fluxo, que já está em MESA_ASSESSOR.
+  // no fluxo. Exige um pedido de subsídios enviado, data de recebimento não
+  // futura e não anterior ao envio do pedido, e grava o ponto de desfazer.
   const handleRegistrarRespostaTardia = async () => {
     const numero = numeroRecebidoTardio.trim();
     if (!numero) {
@@ -883,12 +916,26 @@ export function AcoesDUModalNovo({
     }
     if (!processoId || !user) return;
 
+    const dataRecebimento = (dataRecebidoTardio || dataCivilAtual()).trim();
+    if (dataRecebimento > dataCivilAtual()) {
+      toast.error("A data de recebimento não pode estar no futuro.");
+      return;
+    }
+    if (dataSolicitacao && dataRecebimento < dataSolicitacao) {
+      toast.error(`A data de recebimento não pode ser anterior ao envio do pedido (${formatarData(dataSolicitacao)}).`);
+      return;
+    }
+
     setSalvandoTardio(true);
     try {
       const processoRef = doc(db, "processos", processoId);
       const snap = await getDoc(processoRef);
       const dataAtual = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
       const pedidoAtual = (dataAtual?.pedidoSubsidios as Record<string, unknown>) || {};
+      if (!String(pedidoAtual?.solicitadoEm || "").trim()) {
+        toast.error("Não há pedido de subsídios enviado neste processo para registrar uma resposta.");
+        return;
+      }
       const historicoRecebidosAtual = Array.isArray(pedidoAtual?.historicoRecebidos)
         ? (pedidoAtual.historicoRecebidos as Array<{ numero?: string; dataRecebimento?: string }>)
         : [];
@@ -898,16 +945,18 @@ export function AcoesDUModalNovo({
       );
       if (jaExiste) {
         toast.error(`O documento "${numero}" já está registrado como recebido.`);
-        setSalvandoTardio(false);
         return;
       }
 
-      const dataRecebimento = (dataRecebidoTardio || dataCivilAtual()).trim();
       const novoHistoricoRecebidos = [
         ...historicoRecebidosAtual,
         { numero, dataRecebimento },
       ];
-      const descricao = `Resposta tardia (fora do prazo) registrada manualmente: ${numero} (recebido em ${formatarData(dataRecebimento)}).`;
+      const descricao = `Resposta recebida registrada manualmente: ${numero} (recebido em ${formatarData(dataRecebimento)}).`;
+
+      const agoraISO = new Date().toISOString();
+      const previousDoc = sanitizar({ ...dataAtual }) as Record<string, unknown>;
+      delete previousDoc.ultimaAcaoFluxo;
 
       await updateDoc(processoRef, sanitizar({
         "pedidoSubsidios.historicoRecebidos": novoHistoricoRecebidos,
@@ -915,20 +964,27 @@ export function AcoesDUModalNovo({
         descricao,
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
+        ultimaAcaoFluxo: {
+          tipo: "DU",
+          criadoEm: agoraISO,
+          criadoPorNome: autorMilitar,
+          previousDoc,
+        },
       }) as Record<string, unknown>);
 
       await registrarHistorico(descricao);
 
-      toast.success("Resposta tardia registrada com sucesso.");
+      toast.success("Resposta recebida registrada com sucesso.");
       setNumeroRecebido(numero);
       setNumeroRecebidoTardio("");
       setDataRecebidoTardio("");
       setTardioAberto(false);
       if (onSuccess) onSuccess();
+      onOpenChange(false);
     } catch (error) {
-      console.error("Erro ao registrar resposta tardia:", error);
+      console.error("Erro ao registrar resposta recebida:", error);
       registrarErro("AcoesDUModalNovo.handleRegistrarRespostaTardia", error, { processoId });
-      toast.error("Não foi possível registrar a resposta tardia.");
+      toast.error("Não foi possível registrar a resposta recebida.");
     } finally {
       setSalvandoTardio(false);
     }
@@ -1008,6 +1064,7 @@ export function AcoesDUModalNovo({
     if (situacaoFluxo === "AGUARDANDO_ASSINATURA") {
       return (
         <VigiliaSPED
+          prazoFatal={prazoFatalProcesso}
           assinaturaDestino={assinaturaDestino}
           numeroDocumentoDU={numeroDocumentoDU}
           setNumeroDocumentoDU={setNumeroDocumentoDU}
@@ -1043,6 +1100,7 @@ export function AcoesDUModalNovo({
           </div>
         )}
         <FormularioDespacho
+          prazoFatal={prazoFatalProcesso}
           acaoPrincipal={acaoPrincipal}
         setAcaoPrincipal={setAcaoPrincipal}
         assinaturaDestino={assinaturaDestino}
@@ -1073,6 +1131,7 @@ export function AcoesDUModalNovo({
       case "CHEFIA_DILIGENCIA":
         return (
           <MesaChefia
+            prazoFatal={prazoFatalProcesso}
             assinaturaDestino={assinaturaDestino}
             acaoPrincipal={acaoPrincipal}
             numeroDocumentoDU={numeroDocumentoDU}
@@ -1183,13 +1242,13 @@ export function AcoesDUModalNovo({
               </>
             )}
 
-            {/* V3.6 — Resgate de resposta tardia: o Robô Vigia já devolveu o
-                 processo à mesa do assessor (2 dias de tolerância vencidos),
-                 mas a resposta da Unidade chegou depois disso. Permite
-                 registrar o recebimento sem precisar reabrir o fluxo — quem
-                 decide se reabre é o assessor, em ação separada. Continua
-                 disponível com o processo já finalizado (é o caso mais comum). */}
-            {(situacaoFluxo === "MESA_ASSESSOR" || processoConcluido) && (
+            {/* Resgate de resposta recebida: o Robô Vigia já devolveu o processo
+                 à mesa do assessor (tolerância vencida) ou o processo já foi
+                 concluído, mas a resposta da Unidade chegou depois. Só existe
+                 quando há um pedido de subsídios enviado — num processo
+                 recém-cadastrado não há resposta a registrar. Não reabre o
+                 fluxo; quem decide isso é o assessor, em ação separada. */}
+            {(situacaoFluxo === "MESA_ASSESSOR" || processoConcluido) && temPedidoEnviado && (
               <div className="rounded-xl border border-teal-300 bg-teal-50/60 p-3">
                 {!tardioAberto ? (
                   <button
@@ -1206,8 +1265,8 @@ export function AcoesDUModalNovo({
                 ) : (
                   <div className="space-y-3">
                     <p className="text-[11px] text-teal-900">
-                      Use quando a resposta da Unidade chegar depois do processo já
-                      ter voltado automaticamente para a sua mesa.
+                      Use quando a resposta da Unidade chegar com o processo já fora
+                      de "Aguardando Resposta" (devolvido à sua mesa ou concluído).
                     </p>
                     <div>
                       <label className={DOC_LABEL_CLASS}>Número do Documento Recebido</label>
@@ -1226,6 +1285,8 @@ export function AcoesDUModalNovo({
                       <input
                         type="date"
                         value={dataRecebidoTardio}
+                        min={dataSolicitacao || undefined}
+                        max={dataCivilAtual()}
                         onChange={(e) => setDataRecebidoTardio(e.target.value)}
                         className={DOC_INPUT_CLASS}
                       />

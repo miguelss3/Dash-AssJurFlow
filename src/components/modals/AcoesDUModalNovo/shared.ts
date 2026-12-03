@@ -3,7 +3,7 @@
 // fluxo DU (V2.1). Mantém o arquivo principal magro e consistente.
 // ---------------------------------------------------------------------------
 
-import { ehDiaUtil } from "@/lib/prazo";
+import { ehDiaUtil, formatarData } from "@/lib/prazo";
 
 // V-fix F20 — Aviso (não bloqueante) quando o prazo escolhido cai num fim de
 // semana ou feriado nacional. Antes o sistema aceitava a data sem nenhum
@@ -14,6 +14,16 @@ export const AVISO_PRAZO_NAO_UTIL_CLASS =
 export const avisoPrazoNaoUtil = (dataISO: string): string | null => {
   if (!dataISO.trim() || ehDiaUtil(dataISO)) return null;
   return "⚠️ Essa data cai num fim de semana ou feriado nacional.";
+};
+
+// O prazo de resposta do pedido de subsídios não sobrescreve o prazo fatal
+// do processo; quando ele o ultrapassa, a resposta chegaria depois do limite
+// final — avisa (sem bloquear) para o assessor/Chefia decidirem.
+export const avisoPrazoAposFatal = (prazoResposta: string, prazoFatal?: string): string | null => {
+  const resposta = prazoResposta.trim().slice(0, 10);
+  const fatal = (prazoFatal || "").trim().slice(0, 10);
+  if (!resposta || !fatal || resposta <= fatal) return null;
+  return `⚠️ Este prazo ultrapassa o prazo fatal do processo (${formatarData(fatal)}).`;
 };
 
 export type SituacaoFluxoDU =
@@ -43,7 +53,7 @@ export const LABEL_ACAO: Record<AcaoPrincipal, string> = {
 
 export const LABEL_SITUACAO: Record<SituacaoFluxoDU, string> = {
   MESA_ASSESSOR: "Mesa do Assessor",
-  CHEFIA_DILIGENCIA: "Na Chefia",
+  CHEFIA_DILIGENCIA: "Mesa do Chefe",
   AGUARDANDO_ASSINATURA: "Aguardando Assinatura no SPED",
   AGUARDANDO_RESPOSTA: "Aguardando Resposta",
   FINALIZADO: "Finalizado",

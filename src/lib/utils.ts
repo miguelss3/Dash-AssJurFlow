@@ -10,7 +10,7 @@ export function cn(...inputs: ClassValue[]) {
 // correspondente no Kanban. Usado por badges em cards e modais de detalhes.
 const BADGE_SITUACAO_DU: Record<string, string> = {
   MESA_ASSESSOR: "Mesa do Assessor",
-  CHEFIA_DILIGENCIA: "Mesa da Chefia",
+  CHEFIA_DILIGENCIA: "Mesa do Chefe",
   AGUARDANDO_ASSINATURA: "Aguardando Assinatura",
   AGUARDANDO_RESPOSTA: "Aguardando Resposta",
 };
@@ -52,9 +52,18 @@ export function getBadgeSituacaoDUContextual(params: {
   if (statusNormalizado.includes("aguardando conferencia da chefia")) return "Conferência do Chefe/Admin";
   if (situacaoSubsidioNorm === "APROVADO_EXTERNO_ENVIADO_CHEM" || statusNormalizado.includes("aguardando assinatura do chem")) return "Aguardando Assinatura do CHEM";
   if (situacaoSubsidioNorm === "RESPOSTA_ASSINADA_CHEM") return "Liberado para Finalização";
+  // Estados de Chefia vêm ANTES do "tem responsável": o assessor continua
+  // atribuído enquanto o card está na Mesa do Chefe, e o kanban o mostra lá —
+  // o badge não pode dizer "Mesa do Assessor".
+  if (
+    situacaoSubsidioNorm === "CHEFIA_DILIGENCIA"
+    || situacaoSubsidioNorm === "CHEFIA_DEFESA"
+    || situacaoSubsidioNorm === "ENVIADO_ADMIN"
+  ) {
+    return "Mesa do Chefe";
+  }
   if (responsavelAtribuido) return "Mesa do Assessor";
-  if (situacaoSubsidioNorm === "CHEFIA_DILIGENCIA") return "Na Chefia - Diligência";
-  if (situacaoSubsidioNorm === "CHEFIA_DEFESA") return "Na Chefia - Defesa";
+  if (!situacaoSubsidioNorm) return "Aguardando Distribuição";
 
   return getBadgeSituacaoDU(params.situacaoFluxo);
 }

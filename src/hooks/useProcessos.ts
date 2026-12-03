@@ -25,7 +25,7 @@ import { registrarErro } from "@/lib/errorLog";
 // campo `ativo`) rode no m\u00e1ximo UMA vez por sess\u00e3o do navegador, mesmo que o
 // hook seja remontado (StrictMode, troca de rota, etc.).
 let recuperacaoFantasmasExecutada = false;
-import { calcularPrazoFinalPA, normalizarTextoHistoricoPrazoPA } from "@/lib/prazo";
+import { calcularPrazoFinalPA, calcularPrazoInternoDU, normalizarTextoHistoricoPrazoPA } from "@/lib/prazo";
 import type { SiteSettings } from "@/types/siteSettings";
 
 export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | null, ehAdminEfetivo?: boolean) {
@@ -390,7 +390,9 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
                 parteContraria: procData.parteContraria || "N/A",
                 tipoAcao: procData.assunto || procData.tipoAcao || "Sem assunto",
                 responsavel: procData.responsavel || responsavelLegado || (setorCanonico === "PA" && !ehIPouOutrosPA && !aindaNaoDistribuidoPA ? (procData.criadoPorNome || procData.atualizadoPorNome || "") : ""),
-                prazo: procData.prazoInternoDU || procData.prazo || procData.pedidoSubsidios?.dataPrazo || procData.pedidoSubsidios?.prazoResposta,
+                prazo: setorCanonico === "DU" && prazoFatalProcesso
+                  ? calcularPrazoInternoDU(prazoFatalProcesso, procData.dataEntrada) || undefined
+                  : procData.prazoInternoDU || procData.prazo || procData.pedidoSubsidios?.dataPrazo || procData.pedidoSubsidios?.prazoResposta,
                 prazoFatal: prazoFatalProcesso,
                 descricao: descricaoUltimoMovimento,
                 status: statusMapeado,
@@ -675,11 +677,11 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
       });
 
       for (const p of processosParaVerificar) {
+        // O prazo que vence aqui é o de RESPOSTA do pedido de subsídios; o
+        // prazo fatal do processo é outro e não entra nesta conta.
         const prazoStr =
-          (p as unknown as Record<string, string | undefined>).prazoFatalDU
-          || p.prazoFatal
-          || p.pedidoSubsidios?.dataPrazo
-          || p.pedidoSubsidios?.prazoResposta;
+          p.pedidoSubsidios?.prazoResposta
+          || p.pedidoSubsidios?.dataPrazo;
         if (!prazoStr) continue;
 
         const dataPrazo = new Date(`${prazoStr}T00:00:00`);
@@ -705,9 +707,6 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
               "pedidoSubsidios.dataPrazo": "",
               "pedidoSubsidios.prazoResposta": "",
               "pedidoSubsidios.reiteracoes": reiteracoesAtual + 1,
-              prazoFatalDU: null,
-              prazoFatal: null,
-              finalPrazo: null,
               status: "Mesa do Assessor",
               descricao: msgSistema,
               atualizadoEm: Timestamp.now(),

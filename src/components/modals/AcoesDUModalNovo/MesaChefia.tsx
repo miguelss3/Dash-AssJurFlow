@@ -8,12 +8,14 @@ import {
   LABEL_ACAO,
   LABEL_ASSINATURA_DESTINO,
   avisoPrazoNaoUtil,
+  avisoPrazoAposFatal,
   docContainerClass,
   docRadioClass,
 } from "./shared";
 import { CamposDocumento } from "./CamposDocumento";
 
 interface MesaChefiaProps {
+  prazoFatal?: string;
   assinaturaDestino: AssinaturaDestino;
   acaoPrincipal: AcaoPrincipal;
   numeroDocumentoDU: string;
@@ -36,6 +38,7 @@ interface MesaChefiaProps {
 // Encaminhar" no rodapé do orquestrador roteia entre Assinar (chefe) e
 // Aprovar/SPED (chem/cmt) com base no signatário selecionado.
 export function MesaChefia({
+  prazoFatal,
   assinaturaDestino,
   acaoPrincipal,
   numeroDocumentoDU,
@@ -128,6 +131,9 @@ export function MesaChefia({
                     />
                     {avisoPrazoNaoUtil(dataPrazo) && (
                       <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+                    )}
+                    {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
+                      <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
                     )}
                   </section>
                 )}
