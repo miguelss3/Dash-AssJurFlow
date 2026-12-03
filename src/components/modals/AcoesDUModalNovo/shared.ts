@@ -110,12 +110,35 @@ export const formatarNumeroExterno = (params: {
 }): string => {
   const partes: string[] = [];
   if (params.incluiDiexExterno && params.numeroDiexExterno.trim()) {
-    partes.push(`DIEx nº ${params.numeroDiexExterno.trim()}`);
+    partes.push(rotuloDocumento("DIEx", params.numeroDiexExterno));
   }
   if (params.incluiOficioExterno && params.numeroOficioExterno.trim()) {
-    partes.push(`Ofício nº ${params.numeroOficioExterno.trim()}`);
+    partes.push(rotuloDocumento("Ofício", params.numeroOficioExterno));
   }
   return partes.join(" e ");
+};
+
+// Prefixa "DIEx nº"/"Ofício nº" sem duplicar quando quem digitou já incluiu o
+// prefixo (o exemplo do campo é "DIEx nº 123/2026").
+export const rotuloDocumento = (tipo: "DIEx" | "Ofício", numero: string): string => {
+  const limpo = numero.trim();
+  const jaTemPrefixo = new RegExp(`^${tipo === "Ofício" ? "of[ií]cio" : "diex"}\\b`, "i").test(limpo);
+  return jaTemPrefixo ? limpo : `${tipo} nº ${limpo}`;
+};
+
+// Mensagem de chat/histórico ao assinar um documento. Quando o documento é o
+// de uma reiteração, abre com a ordem dela ("1ª reiteração assinada por …").
+export const descricaoAssinatura = (params: {
+  numero: string;
+  autoridade: string;
+  ordemReiteracao?: number | null;
+  prazoISO?: string;
+}): string => {
+  const inicio = params.ordemReiteracao
+    ? `${params.ordemReiteracao}ª reiteração assinada por ${params.autoridade}: ${params.numero}`
+    : `Documento ${params.numero} assinado por ${params.autoridade}`;
+  const fim = params.prazoISO?.trim() ? `Prazo até ${formatarData(params.prazoISO.trim())}.` : "Sem prazo.";
+  return `${inicio}. ${fim}`;
 };
 
 // Mapeia QUALQUER estado legado para um dos 4 estados ativos do V2.1.

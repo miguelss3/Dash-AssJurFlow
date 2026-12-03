@@ -959,6 +959,31 @@ function Index() {
         }
       }
 
+      // O "Desfazer" do card restaura `ultimaAcaoFluxo.previousDoc`. Um arraste
+      // que só retrocede o fluxo (mesmo assessor) registra o próprio ponto de
+      // desfazer; sem isso, "Desfazer" caía no ponto de uma ação bem anterior
+      // (ex.: a Finalização, perdendo a Reabertura no meio do caminho). Se o
+      // responsável muda, a coleção `distribuicoes` também muda e um snapshot
+      // do processo sozinho não a restauraria — então o ponto de desfazer
+      // antigo (já obsoleto) é descartado em vez de ficar apontando errado.
+      const responsavelMudou = (processo.responsavel || "").trim() !== (novoResponsavel || "").trim();
+      const camposFluxo = patchProcesso as Record<string, unknown>;
+      if (retrocessoFluxo && !responsavelMudou) {
+        const snapshotAntes = await buscarSnapshotBruto(processoId);
+        if (snapshotAntes) {
+          const previousDoc = { ...snapshotAntes };
+          delete previousDoc.ultimaAcaoFluxo;
+          camposFluxo.ultimaAcaoFluxo = {
+            tipo: String(processo.setor || "").trim().toUpperCase() === "PA" ? "PA" : "DU",
+            criadoEm: agoraISO,
+            criadoPorNome: autorNome,
+            previousDoc,
+          };
+        }
+      } else {
+        camposFluxo.ultimaAcaoFluxo = null;
+      }
+
       // Atualiza o processo com responsável, data e autor
       const atualizarProcessoPromise = atualizar(processoId, patchProcesso);
 

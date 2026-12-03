@@ -30,6 +30,7 @@ import {
   Building2,
   AlertCircle,
   Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, Timestamp } from "firebase/firestore";
@@ -37,6 +38,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo, dataCivilAtual, ehDiaUtil } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
+import { contarReiteracoes, dataCurta, rotuloReiteracao, ultimaReiteracaoEnviada } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { gerarResumoDU } from "@/lib/resumoProcesso";
 import { DetalhesModalDU } from "./DetalhesModalDU";
@@ -88,6 +90,8 @@ const CardDUComponent = ({
   // CORREÇÃO: garantir uso de 'corDestaque' (com 'a')
   const fundoDestaque = /^#([0-9a-fA-F]{6})$/.test(corDestaque || "") ? `${corDestaque}33` : undefined;
   const nivelDU = nivelUrgenciaDU(p.prazoFatal || p.finalPrazo, siteSettings);
+  const totalReiteracoes = contarReiteracoes(p.pedidoSubsidios);
+  const ultimaReiteracao = ultimaReiteracaoEnviada(p.pedidoSubsidios);
 
   const { attributes, listeners, setNodeRef, transform, isDragging: isBeingDragged } = useDraggable({
     id: p.id,
@@ -270,8 +274,8 @@ const CardDUComponent = ({
               ) : badgeAcaoChefia ? (
                 <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-700 bg-amber-50">{badgeAcaoChefia}</Badge>
               ) : null}
-              {(p.pedidoSubsidios?.reiteracoes || 0) > 0 && (
-                <Badge variant="outline" className="text-[10px] h-5 border-indigo-300 text-indigo-700 bg-indigo-50">Reiterações: {p.pedidoSubsidios?.reiteracoes}</Badge>
+              {totalReiteracoes > 0 && (
+                <Badge variant="outline" className="text-[10px] h-5 border-indigo-300 text-indigo-700 bg-indigo-50">Reiterações: {totalReiteracoes}</Badge>
               )}
             </div>
           </div>
@@ -292,6 +296,15 @@ const CardDUComponent = ({
             {p.pedidoSubsidios?.situacaoFluxo === "AGUARDANDO_RESPOSTA" && p.pedidoSubsidios?.prazoResposta && (
               <div className="flex items-center gap-1 text-indigo-600">
                 <Clock className="w-3 h-3" /> <span className="font-semibold">Subsídios:</span> <span>{formatarData(p.pedidoSubsidios.prazoResposta)}</span>
+              </div>
+            )}
+            {ultimaReiteracao && (
+              <div className="flex items-center gap-1 text-indigo-700 basis-full">
+                <RefreshCw className="w-3 h-3 shrink-0" />
+                <span className="font-semibold">{rotuloReiteracao(ultimaReiteracao.ordem)}:</span>
+                <span className="break-all">{ultimaReiteracao.numero}</span>
+                {ultimaReiteracao.prazo && <span>· prazo {dataCurta(ultimaReiteracao.prazo)}</span>}
+                {totalReiteracoes > 1 && <span className="text-indigo-500">({totalReiteracoes} no total)</span>}
               </div>
             )}
           </div>
@@ -503,6 +516,8 @@ export const CardDU = memo(CardDUComponent, (prevProps, nextProps) => {
     && pPrev.atualizadoEm === pNext.atualizadoEm
     && (psPrev?.situacaoFluxo ?? null) === (psNext?.situacaoFluxo ?? null)
     && (psPrev?.reiteracoes ?? null) === (psNext?.reiteracoes ?? null)
+    && (psPrev?.reiteracoesLista?.length ?? 0) === (psNext?.reiteracoesLista?.length ?? 0)
+    && ultimaReiteracaoEnviada(psPrev)?.numero === ultimaReiteracaoEnviada(psNext)?.numero
     && (psPrev?.prazoResposta ?? null) === (psNext?.prazoResposta ?? null)
   );
 });

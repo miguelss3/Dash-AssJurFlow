@@ -1,5 +1,6 @@
 import { CalendarIcon } from "lucide-react";
 import {
+  AcaoPrincipal,
   AssinaturaDestino,
   AVISO_PRAZO_NAO_UTIL_CLASS,
   DOC_INPUT_CLASS,
@@ -11,8 +12,11 @@ import {
   docRadioClass,
 } from "./shared";
 import { CamposDocumento } from "./CamposDocumento";
+import { CabecalhoReiteracao, type ReiteracaoEmCurso } from "./CabecalhoReiteracao";
 
 interface VigiliaSPEDProps {
+  reiteracao?: ReiteracaoEmCurso | null;
+  acaoPrincipal: AcaoPrincipal;
   prazoFatal?: string;
   assinaturaDestino: AssinaturaDestino;
   numeroDocumentoDU: string;
@@ -35,6 +39,8 @@ interface VigiliaSPEDProps {
 // Encaminhar" no rodapé executa diretamente o registro (com prazo → AGUARDANDO
 // _RESPOSTA, sem prazo → MESA_ASSESSOR), eliminando os 2 estágios anteriores.
 export function VigiliaSPED({
+  reiteracao,
+  acaoPrincipal,
   prazoFatal,
   assinaturaDestino,
   numeroDocumentoDU,
@@ -64,6 +70,8 @@ export function VigiliaSPED({
           </p>
         </header>
 
+        <CabecalhoReiteracao reiteracao={reiteracao} />
+
         <CamposDocumento
           assinaturaDestino={assinaturaDestino}
           numeroDocumentoDU={numeroDocumentoDU}
@@ -78,6 +86,14 @@ export function VigiliaSPED({
           setNumeroOficioExterno={setNumeroOficioExterno}
         />
 
+        {acaoPrincipal === "DEFESA" ? (
+          <p className="text-[12px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md">
+            Resposta Definitiva: ao informar o número do documento assinado, o
+            processo é <strong>finalizado automaticamente</strong>, permanecendo no
+            histórico do assessor responsável.
+          </p>
+        ) : (
+          <>
         <section>
           <p className={DOC_LABEL_CLASS}>Existe Prazo para Resposta?</p>
           <div className="grid grid-cols-2 gap-2">
@@ -116,6 +132,8 @@ export function VigiliaSPED({
               <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
             )}
           </section>
+        )}
+          </>
         )}
       </article>
     </div>

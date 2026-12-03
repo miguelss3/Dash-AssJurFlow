@@ -13,8 +13,10 @@ import {
   docRadioClass,
 } from "./shared";
 import { CamposDocumento } from "./CamposDocumento";
+import { CabecalhoReiteracao, type ReiteracaoEmCurso } from "./CabecalhoReiteracao";
 
 interface MesaChefiaProps {
+  reiteracao?: ReiteracaoEmCurso | null;
   prazoFatal?: string;
   assinaturaDestino: AssinaturaDestino;
   acaoPrincipal: AcaoPrincipal;
@@ -38,6 +40,7 @@ interface MesaChefiaProps {
 // Encaminhar" no rodapé do orquestrador roteia entre Assinar (chefe) e
 // Aprovar/SPED (chem/cmt) com base no signatário selecionado.
 export function MesaChefia({
+  reiteracao,
   prazoFatal,
   assinaturaDestino,
   acaoPrincipal,
@@ -69,6 +72,8 @@ export function MesaChefia({
             Objeto: {LABEL_ACAO[acaoPrincipal]}
           </p>
         </header>
+
+        <CabecalhoReiteracao reiteracao={reiteracao} />
 
         {ehAssinaturaChefe ? (
           <>

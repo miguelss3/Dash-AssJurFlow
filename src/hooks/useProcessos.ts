@@ -26,6 +26,7 @@ import { registrarErro } from "@/lib/errorLog";
 // hook seja remontado (StrictMode, troca de rota, etc.).
 let recuperacaoFantasmasExecutada = false;
 import { calcularPrazoFinalPA, calcularPrazoInternoDU, normalizarTextoHistoricoPrazoPA } from "@/lib/prazo";
+import { abrirReiteracao } from "@/lib/reiteracoes";
 import type { SiteSettings } from "@/types/siteSettings";
 
 export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | null, ehAdminEfetivo?: boolean) {
@@ -692,7 +693,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
         if (hoje > dataLimite) {
           try {
             const processoRef = doc(db, "processos", p.id);
-            const reiteracoesAtual = Number(p.pedidoSubsidios?.reiteracoes) || 0;
+            const aberta = abrirReiteracao(p.pedidoSubsidios, new Date().toISOString());
             const msgSistema =
               "🤖 SISTEMA: Prazo vencido com tolerância ultrapassada. Processo retornado automaticamente para a mesa do assessor para providências de reiteração.";
 
@@ -706,7 +707,8 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
               "pedidoSubsidios.numeroRecebido": "",
               "pedidoSubsidios.dataPrazo": "",
               "pedidoSubsidios.prazoResposta": "",
-              "pedidoSubsidios.reiteracoes": reiteracoesAtual + 1,
+              "pedidoSubsidios.reiteracoes": aberta.total,
+              "pedidoSubsidios.reiteracoesLista": aberta.lista,
               status: "Mesa do Assessor",
               descricao: msgSistema,
               atualizadoEm: Timestamp.now(),

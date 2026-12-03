@@ -82,6 +82,28 @@ export interface DocumentoIP {
   registradoEm?: string;
 }
 
+export interface ReiteracaoDU {
+  ordem: number;
+  // Quando a reiteração foi aberta (devolução à Chefia / Robô Vigia).
+  iniciadaEm?: string;
+  // Preenchidos quando o documento da reiteração é assinado e enviado.
+  numero?: string;
+  diex?: string;
+  oficio?: string;
+  assinadoPor?: "chefe" | "chem" | "cmt";
+  dataEnvio?: string;
+  prazo?: string;
+}
+
+export interface EnvioHistoricoDU {
+  numero: string;
+  dataEnvio: string;
+  prazo?: string;
+  nomeDocumento?: string;
+  // "Pedido original", "1ª reiteração", "Resposta definitiva"…
+  rotulo?: string;
+}
+
 export interface PedidoSubsidios {
   tipoSolicitacao?: "primeira_vez" | "reiteracao";
   tipoDestino?: "interno" | "externo";
@@ -100,10 +122,7 @@ export interface PedidoSubsidios {
   dataPrazo?: string;
   // V2.5 — Histórico de documentos enviados.
   // Aceita strings (formato legado) e objetos estruturados (novos envios).
-  numeroDiexHistorico?: Array<
-    | string
-    | { numero: string; dataEnvio: string; prazo?: string; nomeDocumento?: string }
-  >;
+  numeroDiexHistorico?: Array<string | EnvioHistoricoDU>;
   prazoResposta?: string;
   observacoes?: string;
   // V2.4 — Composição de documentos externos (CHEM/Cmt).
@@ -117,6 +136,9 @@ export interface PedidoSubsidios {
   assinaturaChefiaEm?: string;
   assinaturaChemEm?: string;
   reiteracoes?: number;
+  // Uma entrada por reiteração, na ordem. `reiteracoes` acompanha o tamanho
+  // desta lista (processos antigos só têm o contador).
+  reiteracoesLista?: ReiteracaoDU[];
   dataRecebido?: string;
   historicoRecebidos?: Array<{ numero: string; dataRecebimento: string }>;
 }

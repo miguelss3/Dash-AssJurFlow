@@ -137,7 +137,7 @@ export function CamposDocumento({
             aria-label="Número do DIEx Externo"
             value={numeroDiexExterno}
             onChange={(e) => setNumeroDiexExterno(e.target.value)}
-            placeholder="Ex: DIEx nº 123/2026"
+            placeholder="Ex: 123/2026"
             className={DOC_INPUT_CLASS}
           />
         </div>
@@ -151,7 +151,7 @@ export function CamposDocumento({
             aria-label="Número do Ofício"
             value={numeroOficioExterno}
             onChange={(e) => setNumeroOficioExterno(e.target.value)}
-            placeholder="Ex: Ofício nº 456/2026"
+            placeholder="Ex: 456/2026"
             className={DOC_INPUT_CLASS}
           />
         </div>

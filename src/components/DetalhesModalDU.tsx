@@ -21,7 +21,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { formatarData, diasRestantes, calcularPrazoInternoDU } from "@/lib/prazo";
-import { avisoPrazoAposFatal } from "@/components/modals/AcoesDUModalNovo/shared";
+import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO } from "@/components/modals/AcoesDUModalNovo/shared";
+import { listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { useEffect, useState } from "react";
@@ -60,8 +61,8 @@ function dataCivilAtual(): string {
 // Mapeia o histórico do Firestore (strings legadas OU objetos) para o
 // formato uniforme usado no editor.
 function mapearHistoricoParaForm(
-  raw: Array<string | { numero?: string; dataEnvio?: string; prazo?: string; nomeDocumento?: string }> | undefined,
-): Array<{ numero: string; dataEnvio: string; prazo: string }> {
+  raw: Array<string | { numero?: string; dataEnvio?: string; prazo?: string; nomeDocumento?: string; rotulo?: string }> | undefined,
+): Array<{ numero: string; dataEnvio: string; prazo: string; rotulo?: string }> {
   if (!Array.isArray(raw)) return [];
   return raw.map((doc) => {
     if (typeof doc === "string") {
@@ -71,6 +72,7 @@ function mapearHistoricoParaForm(
       numero: doc?.numero || doc?.nomeDocumento || "",
       dataEnvio: dataSomente(doc?.dataEnvio || ""),
       prazo: doc?.prazo || "",
+      ...(doc?.rotulo ? { rotulo: doc.rotulo } : {}),
     };
   });
 }
@@ -116,7 +118,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
   const [editandoRecebidos, setEditandoRecebidos] = useState(false);
   const [savingRecebidos, setSavingRecebidos] = useState(false);
   const [historicoEdit, setHistoricoEdit] = useState<
-    Array<{ numero: string; dataEnvio: string; prazo: string }>
+    Array<{ numero: string; dataEnvio: string; prazo: string; rotulo?: string }>
   >([]);
   const [recebidosEdit, setRecebidosEdit] = useState<Array<{ numero: string; dataRecebimento: string }>>([]);
 
@@ -217,9 +219,10 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
           const numero = h.numero.trim();
           const dataEnvioSomente = dataSomente(h.dataEnvio.trim());
           const prazoTrim = h.prazo.trim();
-          const item: { numero: string; dataEnvio?: string; prazo?: string } = { numero };
+          const item: { numero: string; dataEnvio?: string; prazo?: string; rotulo?: string } = { numero };
           if (dataEnvioSomente) item.dataEnvio = dataEnvioSomente;
           if (prazoTrim) item.prazo = prazoTrim;
+          if (h.rotulo) item.rotulo = h.rotulo;
           return item;
         })
         .filter((h) => h.numero.length > 0);
@@ -459,12 +462,12 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                 const diasResposta = prazoRespostaDoc ? diasRestantes(prazoRespostaDoc) : null;
                 const respondido = !!docRecebido;
 
-                const rotuloPorIndice = (idx: number, total: number) => {
-                  if (idx === 0) return "Pedido Original";
-                  return `${idx}ª Reiteração`;
-                  // (total apenas para futuras evoluções; mantido por simetria)
-                  void total;
-                };
+                const rotuloDoEnvio = (item: unknown): string =>
+                  typeof item === "object" && item !== null
+                    ? String((item as { rotulo?: string }).rotulo || "")
+                    : "";
+                const reiteracaoDoEnvio = (rotulo: string) =>
+                  listaReiteracoes(pedido).find((r) => rotuloReiteracao(r.ordem) === rotulo);
 
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -588,6 +591,9 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                               : doc;
                             const dataEnvio = ehObjeto ? doc.dataEnvio : undefined;
                             const prazoDoc = ehObjeto && doc.prazo ? doc.prazo : prazoRespostaDoc;
+                            const rotuloEnvio = rotuloDoEnvio(doc);
+                            const reiteracaoEnvio = rotuloEnvio ? reiteracaoDoEnvio(rotuloEnvio) : undefined;
+                            const assinadoPor = reiteracaoEnvio?.assinadoPor;
 
                             return (
                               <div
@@ -597,9 +603,19 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                                 <div className="flex items-start gap-3">
                                   <ArrowUpRight className="w-4 h-4 text-sky-600 mt-1 shrink-0" />
                                   <div className="flex-1 min-w-0">
+                                    {rotuloEnvio && (
+                                      <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 mb-0.5">
+                                        {rotuloEnvio}
+                                      </div>
+                                    )}
                                     <div className="text-sm font-semibold text-slate-800 break-words">
                                       {numeroDoc}
                                     </div>
+                                    {assinadoPor && (
+                                      <div className="text-[11px] text-slate-500">
+                                        Assinado por {LABEL_ASSINATURA_DESTINO[assinadoPor]}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
 

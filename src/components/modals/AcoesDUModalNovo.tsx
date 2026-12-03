@@ -13,6 +13,10 @@ const sanitizar = (valor: unknown): unknown => {
   if (valor === undefined) return null;
   if (Array.isArray(valor)) return valor.map(sanitizar);
   if (valor && typeof valor === "object" && !(valor instanceof Date)) {
+    // Só recursa em objetos simples: Timestamp/FieldValue (instâncias de
+    // classe) viravam mapas e corrompiam o snapshot usado pelo "Desfazer".
+    const proto = Object.getPrototypeOf(valor);
+    if (proto && proto !== Object.prototype) return valor;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(valor as Record<string, unknown>)) {
       out[k] = sanitizar(v);
@@ -30,11 +34,21 @@ import {
   LABEL_ASSINATURA_DESTINO,
   LABEL_SITUACAO,
   SituacaoFluxoDU,
+  descricaoAssinatura,
   avisoPrazoAposFatal,
   formatarNumeroExterno,
   normalizeSituacao,
+  rotuloDocumento,
 } from "./AcoesDUModalNovo/shared";
 import { formatarData } from "@/lib/prazo";
+import {
+  abrirReiteracao,
+  contarReiteracoes,
+  listaReiteracoes,
+  registrarEnvio,
+  reiteracaoPendente,
+  ultimoEnvioHistorico,
+} from "@/lib/reiteracoes";
 
 // Data civil de hoje (fuso local), no formato YYYY-MM-DD. Evita o bug de
 // fuso horário de `new Date().toISOString()` (que usa UTC e pode "recuar"
@@ -121,6 +135,12 @@ export function AcoesDUModalNovo({
   // AGUARDANDO_RESPOSTA); `dataSolicitacao` é o piso da data de recebimento.
   const [temPedidoEnviado, setTemPedidoEnviado] = useState(false);
   const [dataSolicitacao, setDataSolicitacao] = useState("");
+  // Reiteração em curso (aberta, ainda sem documento assinado) e último envio
+  // — alimentam o cabeçalho da Chefia/SPED e as mensagens de assinatura.
+  const [reiteracaoEmCurso, setReiteracaoEmCurso] = useState<{
+    ordem: number;
+    ultimoEnvio: { numero: string; prazo?: string } | null;
+  } | null>(null);
   // V-fix F9 — Confirmação + motivo exigidos para encerrar manualmente.
   const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
   const [motivoFinalizacaoManual, setMotivoFinalizacaoManual] = useState("");
@@ -162,6 +182,10 @@ export function AcoesDUModalNovo({
       );
       const solicitadoEm = String(pedido?.solicitadoEm || "").trim();
       setTemPedidoEnviado(solicitadoEm.length > 0);
+      const pendente = reiteracaoPendente(pedido);
+      setReiteracaoEmCurso(
+        pendente ? { ordem: pendente.ordem, ultimoEnvio: ultimoEnvioHistorico(pedido) } : null,
+      );
       const dSolicitado = solicitadoEm ? new Date(solicitadoEm) : null;
       setDataSolicitacao(
         dSolicitado && !Number.isNaN(dSolicitado.getTime())
@@ -208,8 +232,19 @@ export function AcoesDUModalNovo({
       // escrevê-lo/zerá-lo. Em processos antigos ele ficava com um valor
       // "fantasma" que sobrepunha o campo já corretamente limpo em
       // pedidoSubsidios. Por isso o top-level agora só serve de fallback.
+      //
+      // Na Mesa do Assessor e na Chefia o documento ainda NÃO existe: quem
+      // define o número é a Chefia ao assinar (ou o SPED, para CHEM/Cmt). Os
+      // números gravados nesses estados são resquícios de uma rodada anterior
+      // (ex.: o DIEx do pedido de subsídios em processos antigos) e apareciam
+      // pré-preenchidos. Ficam disponíveis só no banner de reiteração.
+      const situacaoCarregada = normalizeSituacao(pedido?.situacaoFluxo);
+      const documentoAindaNaoGerado =
+        situacaoCarregada === "MESA_ASSESSOR" || situacaoCarregada === "CHEFIA_DILIGENCIA";
       setNumeroDocumentoDU(
-        (pedido?.numeroDocumentoDU || pedido?.numeroSaida || data?.numeroDocumentoDU || "").toString(),
+        documentoAindaNaoGerado
+          ? ""
+          : (pedido?.numeroDocumentoDU || pedido?.numeroSaida || data?.numeroDocumentoDU || "").toString(),
       );
 
       // ---------------------------------------------------------------
@@ -247,10 +282,10 @@ export function AcoesDUModalNovo({
       setIncluiOficioExterno(incluiOficio);
       // V4.11 — Mesmo caso do numeroDocumentoDU acima: pedidoSubsidios primeiro.
       setNumeroDiexExterno(
-        (pedido?.numeroDiexExterno || data?.numeroDiexExterno || "").toString(),
+        documentoAindaNaoGerado ? "" : (pedido?.numeroDiexExterno || data?.numeroDiexExterno || "").toString(),
       );
       setNumeroOficioExterno(
-        (pedido?.numeroOficioExterno || data?.numeroOficioExterno || "").toString(),
+        documentoAindaNaoGerado ? "" : (pedido?.numeroOficioExterno || data?.numeroOficioExterno || "").toString(),
       );
 
       // V2.8 — Snapshot do despacho anterior para o banner de Reiteração.
@@ -303,6 +338,7 @@ export function AcoesDUModalNovo({
     setPrazoFatalProcesso("");
     setTemPedidoEnviado(false);
     setDataSolicitacao("");
+    setReiteracaoEmCurso(null);
     setTardioAberto(false);
     setNumeroRecebidoTardio("");
     setDataRecebidoTardio("");
@@ -381,39 +417,45 @@ export function AcoesDUModalNovo({
         extras?.descricaoOverride
         || `Fluxo DU atualizado para ${LABEL_SITUACAO[proximaSituacao]}.`;
 
-      // V2.5 — Histórico imutável de DIEx/Ofícios. Cada novo envio é gravado
-      // como objeto { numero, dataEnvio, prazo } para permitir exibir a data
-      // exata de envio. Entradas legadas (string) são preservadas como estão.
-      type HistoricoItem =
-        | string
-        | { numero: string; dataEnvio: string; prazo?: string };
-      const historicoExistente: HistoricoItem[] = Array.isArray(pedidoAtual?.numeroDiexHistorico)
-        ? (pedidoAtual.numeroDiexHistorico as HistoricoItem[])
-        : [];
-      // V2.4 — Acumula no histórico todos os números gerados nesta transição:
-      // o genérico (DIEx Simplificado/legado) + DIEx externo + Ofício externo.
-      const novosNumeros = [
-        numeroDocEfetivo,
-        numeroDiexExternoEfetivo,
-        numeroOficioExternoEfetivo,
-      ].filter((s) => s && s.trim().length > 0);
-      // Dedup por nº já presente no histórico (string ou objeto.numero).
-      const numerosExistentes = new Set(
-        historicoExistente.map((item) =>
-          typeof item === "string" ? item : item?.numero,
-        ).filter(Boolean),
-      );
-      const novosItens: HistoricoItem[] = novosNumeros
-        .filter((n) => !numerosExistentes.has(n))
-        .map((n) => ({
-          numero: n,
-          dataEnvio: agoraISO,
-          prazo: prazoEfetivo || undefined,
-        }));
-      const numeroDiexHistorico: HistoricoItem[] =
-        novosItens.length > 0
-          ? [...historicoExistente, ...novosItens]
-          : historicoExistente;
+      // V2.5 — Histórico imutável de DIEx/Ofícios, agora com uma linha por
+      // documento enviado (DIEx + Ofício juntos numa linha só), etiquetada
+      // ("Pedido original", "1ª reiteração"…) e vinculada à reiteração
+      // correspondente em `reiteracoesLista`. Entradas legadas (string) são
+      // preservadas como estão.
+      let pedidoBase: Record<string, unknown> = pedidoAtual;
+      if ((extras?.reiteracoesIncrement ?? 0) > 0) {
+        const aberta = abrirReiteracao(pedidoAtual, agoraISO);
+        pedidoBase = { ...pedidoAtual, reiteracoesLista: aberta.lista, reiteracoes: aberta.total };
+      }
+      // Para CHEM/Cmt, `numeroDocEfetivo` já é o rótulo combinado dos externos
+      // ("DIEx nº X e Ofício nº Y"); quando a transição zera esses campos, os
+      // números continuam no formulário.
+      const externoNoFormulario = destinoEfetivo !== "chefe";
+      const diexEnvio = externoNoFormulario && incluiDiexExterno ? numeroDiexExterno.trim() : "";
+      const oficioEnvio = externoNoFormulario && incluiOficioExterno ? numeroOficioExterno.trim() : "";
+      const numeroEnvio =
+        numeroDocEfetivo
+        || formatarNumeroExterno({
+          incluiDiexExterno: incluiDiexEfetivo,
+          numeroDiexExterno: numeroDiexExternoEfetivo,
+          incluiOficioExterno: incluiOficioEfetivo,
+          numeroOficioExterno: numeroOficioExternoEfetivo,
+        });
+      const envioRegistrado = numeroEnvio
+        ? registrarEnvio(pedidoBase, {
+            numero: numeroEnvio,
+            diex: diexEnvio,
+            oficio: oficioEnvio,
+            assinadoPor: destinoEfetivo,
+            dataEnvio: agoraISO,
+            prazo: possuiPrazoEfetivo ? prazoEfetivo : "",
+            acao: acaoEfetiva,
+          })
+        : null;
+      const numeroDiexHistorico = envioRegistrado
+        ? envioRegistrado.historico
+        : (Array.isArray(pedidoBase?.numeroDiexHistorico) ? (pedidoBase.numeroDiexHistorico as unknown[]) : []);
+      const reiteracoesLista = envioRegistrado ? envioRegistrado.lista : listaReiteracoes(pedidoBase);
 
       // V3.12 — Histórico de recebidos: a tela de Detalhes (DetalhesModalDU)
       // e a Resposta Tardia já leem/gravam em `historicoRecebidos`, e assim
@@ -441,9 +483,9 @@ export function AcoesDUModalNovo({
             ]
           : historicoRecebidosExistente;
 
-      // V2.3 — Contador de reiterações preservado entre transições.
-      const reiteracoesAtual = Number(pedidoAtual?.reiteracoes) || 0;
-      const reiteracoesEfetivo = reiteracoesAtual + (extras?.reiteracoesIncrement ?? 0);
+      // O total de reiterações é o tamanho da lista (ou o contador legado,
+      // se for maior — processos anteriores à lista).
+      const reiteracoesEfetivo = contarReiteracoes({ ...pedidoBase, reiteracoesLista });
 
       // V2.23 — Sanitização defensiva: o Firestore rejeita writes com
       // `undefined` ("Unsupported field value: undefined"). Convertemos
@@ -471,6 +513,7 @@ export function AcoesDUModalNovo({
         numeroDiexExterno: numeroDiexExternoEfetivo,
         numeroOficioExterno: numeroOficioExternoEfetivo,
         reiteracoes: reiteracoesEfetivo,
+        reiteracoesLista,
         situacaoFluxo: proximaSituacao,
         solicitadoEm:
           proximaSituacao === "AGUARDANDO_RESPOSTA"
@@ -554,41 +597,33 @@ export function AcoesDUModalNovo({
 
       // --- LÓGICA DE CAPTURA DE HISTÓRICO ---
       const numeroDocEfetivo = numeroDocumentoDU.trim();
-      const numeroDiexExternoEfetivo = numeroDiexExterno.trim();
-      const numeroOficioExternoEfetivo = numeroOficioExterno.trim();
+      const numeroDiexExternoEfetivo = incluiDiexExterno ? numeroDiexExterno.trim() : "";
+      const numeroOficioExternoEfetivo = incluiOficioExterno ? numeroOficioExterno.trim() : "";
 
-      const historicoExistente = Array.isArray(pedidoAtual?.numeroDiexHistorico)
-        ? (pedidoAtual.numeroDiexHistorico as Array<unknown>)
-        : [];
-
-      const novosNumeros = [
-        numeroDocEfetivo,
-        numeroDiexExternoEfetivo,
-        numeroOficioExternoEfetivo,
-      ].filter((s) => s && s.trim().length > 0);
-
-      const numerosExistentes = new Set(
-        historicoExistente
-          .map((item: unknown) =>
-            typeof item === "string"
-              ? item
-              : (item as { numero?: string })?.numero,
-          )
-          .filter(Boolean),
-      );
-
-      const novosItens = novosNumeros
-        .filter((n) => !numerosExistentes.has(n))
-        .map((n) => ({
-          numero: n,
-          dataEnvio: agoraISO,
-          prazo: dataPrazo.trim() || null,
-        }));
-
-      const numeroDiexHistorico =
-        novosItens.length > 0
-          ? [...historicoExistente, ...novosItens]
-          : historicoExistente;
+      // Uma única linha por documento (DIEx + Ofício juntos), etiquetada e
+      // vinculada à reiteração em curso, se houver (ver lib/reiteracoes).
+      const rotuloDocFinal = numeroDocEfetivo
+        || formatarNumeroExterno({
+          incluiDiexExterno,
+          numeroDiexExterno: numeroDiexExternoEfetivo,
+          incluiOficioExterno,
+          numeroOficioExterno: numeroOficioExternoEfetivo,
+        });
+      const envioFinal = rotuloDocFinal
+        ? registrarEnvio(pedidoAtual, {
+            numero: rotuloDocFinal,
+            diex: numeroDiexExternoEfetivo,
+            oficio: numeroOficioExternoEfetivo,
+            assinadoPor: assinaturaDestino,
+            dataEnvio: agoraISO,
+            prazo: dataPrazo.trim(),
+            acao: acaoPrincipal,
+          })
+        : null;
+      const numeroDiexHistorico = envioFinal
+        ? envioFinal.historico
+        : (Array.isArray(pedidoAtual?.numeroDiexHistorico) ? (pedidoAtual.numeroDiexHistorico as unknown[]) : []);
+      const reiteracoesLista = envioFinal ? envioFinal.lista : listaReiteracoes(pedidoAtual);
 
       // V-fix F6 — O nº do documento desta rodada final é o "documento
       // final" do processo: grava em `numeroDocFinal`, sem sobrescrever
@@ -596,15 +631,9 @@ export function AcoesDUModalNovo({
       // o nº do PEDIDO de subsídios original e que o CadastroDU lê em
       // "Nº envio/saída" (ver preencherParaEdicao em CadastroDU.tsx).
       const numeroDocFinalEfetivo =
-        numeroDocEfetivo
-        || numeroDiexExternoEfetivo
-        || numeroOficioExternoEfetivo
+        rotuloDocFinal
         || (pedidoAtual.numeroDocFinal as string)
         || "";
-
-      const rotuloDocFinal = [numeroDocEfetivo, numeroDiexExternoEfetivo, numeroOficioExternoEfetivo]
-        .filter((s) => s && s.trim().length > 0)
-        .join(" / ");
       const descricao = [
         "Processo finalizado no fluxo DU.",
         rotuloDocFinal ? `Documento final: ${rotuloDocFinal}.` : "",
@@ -614,7 +643,8 @@ export function AcoesDUModalNovo({
       const patchPedidoSubsidios = {
         ...pedidoAtual,
         situacaoFluxo: "FINALIZADO",
-        numeroDiexHistorico: numeroDiexHistorico ?? [],
+        numeroDiexHistorico,
+        reiteracoesLista,
         numeroDocFinal: numeroDocFinalEfetivo || null,
       };
 
@@ -722,7 +752,12 @@ export function AcoesDUModalNovo({
               dataPrazo: dataPrazo.trim(),
               assinaturaDestino: "chefe",
               acaoPrincipal: "DILIGENCIA",
-              descricaoOverride: `DIEx ${numero} assinado pelo Chefe da AssJur. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
+              descricaoOverride: descricaoAssinatura({
+                numero: rotuloDocumento("DIEx", numero),
+                autoridade: "Chefe da AssJur",
+                ordemReiteracao: reiteracaoEmCurso?.ordem,
+                prazoISO: dataPrazo,
+              }),
             });
           } else {
             void finalizarProcesso();
@@ -763,6 +798,12 @@ export function AcoesDUModalNovo({
           return;
         }
         const rotuloAutoridade = LABEL_ASSINATURA_DESTINO[assinaturaDestino];
+        // Resposta Definitiva não espera retorno: assinada no SPED, o processo
+        // é finalizado — o mesmo que já ocorre quando o Chefe da AssJur assina.
+        if (acaoPrincipal === "DEFESA") {
+          void finalizarProcesso();
+          return;
+        }
         if (possuiPrazoDU) {
           if (!dataPrazo.trim()) {
             toast.error("Defina o prazo para resposta.");
@@ -774,7 +815,12 @@ export function AcoesDUModalNovo({
             possuiPrazoDU: true,
             dataPrazo: dataPrazo.trim(),
             assinaturaDestino,
-            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
+            descricaoOverride: descricaoAssinatura({
+              numero,
+              autoridade: rotuloAutoridade,
+              ordemReiteracao: reiteracaoEmCurso?.ordem,
+              prazoISO: dataPrazo,
+            }),
           });
         } else {
           // V4.12 — Assinatura externa (CHEM/Cmt) sem prazo: fecha a rodada e
@@ -788,7 +834,11 @@ export function AcoesDUModalNovo({
             numeroOficioExterno: "",
             possuiPrazoDU: false,
             assinaturaDestino,
-            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Sem prazo.`,
+            descricaoOverride: descricaoAssinatura({
+              numero,
+              autoridade: rotuloAutoridade,
+              ordemReiteracao: reiteracaoEmCurso?.ordem,
+            }),
           });
         }
         return;
@@ -1024,7 +1074,7 @@ export function AcoesDUModalNovo({
               && (!incluiDiexExterno || numeroDiexExterno.trim().length > 0)
               && (!incluiOficioExterno || numeroOficioExterno.trim().length > 0);
         if (!externoOk) return true;
-        if (possuiPrazoDU && !dataPrazo.trim()) return true;
+        if (acaoPrincipal !== "DEFESA" && possuiPrazoDU && !dataPrazo.trim()) return true;
         return false;
       }
       case "AGUARDANDO_RESPOSTA":
@@ -1064,6 +1114,8 @@ export function AcoesDUModalNovo({
     if (situacaoFluxo === "AGUARDANDO_ASSINATURA") {
       return (
         <VigiliaSPED
+          reiteracao={reiteracaoEmCurso}
+          acaoPrincipal={acaoPrincipal}
           prazoFatal={prazoFatalProcesso}
           assinaturaDestino={assinaturaDestino}
           numeroDocumentoDU={numeroDocumentoDU}
@@ -1131,6 +1183,7 @@ export function AcoesDUModalNovo({
       case "CHEFIA_DILIGENCIA":
         return (
           <MesaChefia
+            reiteracao={reiteracaoEmCurso}
             prazoFatal={prazoFatalProcesso}
             assinaturaDestino={assinaturaDestino}
             acaoPrincipal={acaoPrincipal}
