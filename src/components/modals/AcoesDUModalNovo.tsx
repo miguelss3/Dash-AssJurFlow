@@ -44,7 +44,9 @@ import { formatarData } from "@/lib/prazo";
 import {
   abrirReiteracao,
   contarReiteracoes,
+  descartarReiteracaoPendente,
   listaReiteracoes,
+  numeroJaEnviado,
   registrarEnvio,
   reiteracaoPendente,
   ultimoEnvioHistorico,
@@ -406,11 +408,15 @@ export function AcoesDUModalNovo({
       const numeroDocEfetivo = (extras?.numeroDocumentoDU ?? numeroDocumentoDU).trim();
       const numeroRecebidoEfetivo = (extras?.numeroRecebido ?? numeroRecebido).trim();
       const possuiPrazoEfetivo = extras?.possuiPrazoDU ?? possuiPrazoDU;
-      // V2.4 — Composição de documento(s) externo(s).
-      const incluiDiexEfetivo = extras?.incluiDiexExterno ?? incluiDiexExterno;
-      const incluiOficioEfetivo = extras?.incluiOficioExterno ?? incluiOficioExterno;
-      const numeroDiexExternoEfetivo = (extras?.numeroDiexExterno ?? numeroDiexExterno).trim();
-      const numeroOficioExternoEfetivo = (extras?.numeroOficioExterno ?? numeroOficioExterno).trim();
+      // V2.4 — Composição de documento(s) externo(s). Só valem quando o
+      // signatário é CHEM/Cmt: com o Chefe da AssJur, os campos externos são
+      // apenas escondidos na tela (o estado continua), então sem esta trava
+      // um DIEx/Ofício externo "esquecido" seria gravado como documento.
+      const externosValem = destinoEfetivo !== "chefe";
+      const incluiDiexEfetivo = externosValem && (extras?.incluiDiexExterno ?? incluiDiexExterno);
+      const incluiOficioEfetivo = externosValem && (extras?.incluiOficioExterno ?? incluiOficioExterno);
+      const numeroDiexExternoEfetivo = externosValem ? (extras?.numeroDiexExterno ?? numeroDiexExterno).trim() : "";
+      const numeroOficioExternoEfetivo = externosValem ? (extras?.numeroOficioExterno ?? numeroOficioExterno).trim() : "";
       const agoraISO = new Date().toISOString();
 
       const descricao =
@@ -430,9 +436,8 @@ export function AcoesDUModalNovo({
       // Para CHEM/Cmt, `numeroDocEfetivo` já é o rótulo combinado dos externos
       // ("DIEx nº X e Ofício nº Y"); quando a transição zera esses campos, os
       // números continuam no formulário.
-      const externoNoFormulario = destinoEfetivo !== "chefe";
-      const diexEnvio = externoNoFormulario && incluiDiexExterno ? numeroDiexExterno.trim() : "";
-      const oficioEnvio = externoNoFormulario && incluiOficioExterno ? numeroOficioExterno.trim() : "";
+      const diexEnvio = externosValem && incluiDiexExterno ? numeroDiexExterno.trim() : "";
+      const oficioEnvio = externosValem && incluiOficioExterno ? numeroOficioExterno.trim() : "";
       const numeroEnvio =
         numeroDocEfetivo
         || formatarNumeroExterno({
@@ -441,6 +446,17 @@ export function AcoesDUModalNovo({
           incluiOficioExterno: incluiOficioEfetivo,
           numeroOficioExterno: numeroOficioExternoEfetivo,
         });
+      // Uma reiteração precisa de um documento novo: repetir um número já
+      // enviado deixaria a reiteração "enviada" sem linha própria no histórico.
+      if (
+        numeroEnvio
+        && acaoEfetiva !== "DEFESA"
+        && reiteracaoPendente(pedidoBase)
+        && numeroJaEnviado(pedidoBase, numeroEnvio)
+      ) {
+        toast.error(`O documento "${numeroEnvio}" já foi enviado antes. Uma reiteração precisa de um documento novo.`);
+        return;
+      }
       const envioRegistrado = numeroEnvio
         ? registrarEnvio(pedidoBase, {
             numero: numeroEnvio,
@@ -485,7 +501,9 @@ export function AcoesDUModalNovo({
 
       // O total de reiterações é o tamanho da lista (ou o contador legado,
       // se for maior — processos anteriores à lista).
-      const reiteracoesEfetivo = contarReiteracoes({ ...pedidoBase, reiteracoesLista });
+      const reiteracoesEfetivo = envioRegistrado
+        ? envioRegistrado.total
+        : contarReiteracoes({ ...pedidoBase, reiteracoesLista });
 
       // V2.23 — Sanitização defensiva: o Firestore rejeita writes com
       // `undefined` ("Unsupported field value: undefined"). Convertemos
@@ -555,7 +573,7 @@ export function AcoesDUModalNovo({
       await updateDoc(processoRef, sanitizar(payloadUpdate) as Record<string, unknown>);
       await registrarHistorico(descricao);
 
-      const avisoFatal = possuiPrazoEfetivo
+      const avisoFatal = possuiPrazoEfetivo && acaoEfetiva !== "DEFESA"
         ? avisoPrazoAposFatal(
             prazoEfetivo,
             String(dataAtual?.prazoFatalDU || dataAtual?.prazoFatal || dataAtual?.finalPrazo || ""),
@@ -596,19 +614,33 @@ export function AcoesDUModalNovo({
       const agoraISO = new Date().toISOString();
 
       // --- LÓGICA DE CAPTURA DE HISTÓRICO ---
+      // Os externos só valem com CHEM/Cmt: com o Chefe da AssJur os campos
+      // são apenas escondidos na tela, e o que sobrou digitado não é documento.
+      const externosValem = assinaturaDestino !== "chefe";
+      const incluiDiexFinal = externosValem && incluiDiexExterno;
+      const incluiOficioFinal = externosValem && incluiOficioExterno;
       const numeroDocEfetivo = numeroDocumentoDU.trim();
-      const numeroDiexExternoEfetivo = incluiDiexExterno ? numeroDiexExterno.trim() : "";
-      const numeroOficioExternoEfetivo = incluiOficioExterno ? numeroOficioExterno.trim() : "";
+      const numeroDiexExternoEfetivo = incluiDiexFinal ? numeroDiexExterno.trim() : "";
+      const numeroOficioExternoEfetivo = incluiOficioFinal ? numeroOficioExterno.trim() : "";
 
       // Uma única linha por documento (DIEx + Ofício juntos), etiquetada e
       // vinculada à reiteração em curso, se houver (ver lib/reiteracoes).
       const rotuloDocFinal = numeroDocEfetivo
         || formatarNumeroExterno({
-          incluiDiexExterno,
+          incluiDiexExterno: incluiDiexFinal,
           numeroDiexExterno: numeroDiexExternoEfetivo,
-          incluiOficioExterno,
+          incluiOficioExterno: incluiOficioFinal,
           numeroOficioExterno: numeroOficioExternoEfetivo,
         });
+      if (
+        rotuloDocFinal
+        && acaoPrincipal !== "DEFESA"
+        && reiteracaoPendente(pedidoAtual)
+        && numeroJaEnviado(pedidoAtual, rotuloDocFinal)
+      ) {
+        toast.error(`O documento "${rotuloDocFinal}" já foi enviado antes. Uma reiteração precisa de um documento novo.`);
+        return;
+      }
       const envioFinal = rotuloDocFinal
         ? registrarEnvio(pedidoAtual, {
             numero: rotuloDocFinal,
@@ -623,7 +655,13 @@ export function AcoesDUModalNovo({
       const numeroDiexHistorico = envioFinal
         ? envioFinal.historico
         : (Array.isArray(pedidoAtual?.numeroDiexHistorico) ? (pedidoAtual.numeroDiexHistorico as unknown[]) : []);
-      const reiteracoesLista = envioFinal ? envioFinal.lista : listaReiteracoes(pedidoAtual);
+      // Encerrar sem documento de reiteração (ex.: Resposta Definitiva ou
+      // finalização manual) descarta a reiteração que ficou aberta, em vez de
+      // deixá-la pendente e contada para sempre.
+      const reiteracaoFinal = envioFinal
+        ? { lista: envioFinal.lista, total: envioFinal.total }
+        : descartarReiteracaoPendente(pedidoAtual);
+      const reiteracoesLista = reiteracaoFinal.lista;
 
       // V-fix F6 — O nº do documento desta rodada final é o "documento
       // final" do processo: grava em `numeroDocFinal`, sem sobrescrever
@@ -645,6 +683,7 @@ export function AcoesDUModalNovo({
         situacaoFluxo: "FINALIZADO",
         numeroDiexHistorico,
         reiteracoesLista,
+        reiteracoes: reiteracaoFinal.total,
         numeroDocFinal: numeroDocFinalEfetivo || null,
       };
 

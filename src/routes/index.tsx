@@ -43,7 +43,7 @@ import { ComandoAssJurBanner } from "@/components/ComandoAssJurBanner";
 import { MesaTrabalho } from "@/components/MesaTrabalho";
 import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
 import type { SiteSettings } from "@/types/siteSettings";
-import { statusPrazo, formatarData, calcularPrazoInternoDU } from "@/lib/prazo";
+import { statusPrazo, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
@@ -977,7 +977,7 @@ function Index() {
             previousDoc,
           };
         }
-      } else {
+      } else if (responsavelMudou) {
         camposFluxo.ultimaAcaoFluxo = null;
       }
 
@@ -1237,11 +1237,10 @@ function Index() {
       };
 
       if (novoPrazoFatal) {
-        patch.prazoFatal = novoPrazoFatal;
         if (setor === "DU") {
-          patch.prazoFatalDU = novoPrazoFatal;
-          patch.finalPrazo = novoPrazoFatal;
-          patch.prazoInternoDU = calcularPrazoInternoDU(novoPrazoFatal, processo.dataEntrada) || null;
+          Object.assign(patch, montarPatchPrazoFatalDU(novoPrazoFatal, processo.dataEntrada));
+        } else {
+          patch.prazoFatal = novoPrazoFatal;
         }
       }
 

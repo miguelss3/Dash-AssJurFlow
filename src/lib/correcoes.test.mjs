@@ -13,12 +13,14 @@ import {
   LABEL_SITUACAO,
 } from "../components/modals/AcoesDUModalNovo/shared.ts";
 import { getBadgeSituacaoDUContextual } from "./utils.ts";
-import { calcularPrazoInternoDU } from "./prazo.ts";
+import { calcularPrazoInternoDU, montarPatchPrazoFatalDU } from "./prazo.ts";
 import {
   abrirReiteracao,
   contarReiteracoes,
   dataCurta,
+  descartarReiteracaoPendente,
   listaReiteracoes,
+  numeroJaEnviado,
   reiteracaoPendente,
   registrarEnvio,
   ultimaReiteracaoEnviada,
@@ -179,19 +181,69 @@ test("Reiterações: processo antigo (só contador) mantém o total e a nova rei
   assert.equal(aberta.lista[0].ordem, 3);
 });
 
-test("Resposta definitiva não consome a reiteração pendente e recebe etiqueta própria", () => {
+test("Resposta definitiva recebe etiqueta própria e não vira reiteração", () => {
   const aberta = abrirReiteracao({}, "2026-12-09T10:00:00Z");
   const pedido = { reiteracoes: 1, reiteracoesLista: aberta.lista };
   const r = registrarEnvio(pedido, { numero: "Ofício 7/2026", dataEnvio: "2026-12-11", acao: "DEFESA" });
   assert.equal(r.rotulo, "Resposta definitiva");
   assert.equal(r.ordem, null);
-  assert.equal(r.lista[0].numero, undefined);
 });
 
 test("Envio com número repetido não duplica a linha do histórico", () => {
   const primeiro = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
   const segundo = registrarEnvio({ numeroDiexHistorico: primeiro.historico }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-02", acao: "DILIGENCIA" });
   assert.equal(segundo.historico.length, 1);
+});
+
+// ---------------------------------------------------------------- Revisão (achados 2, 6, 7, 8, 10)
+test("Revisão #2: Resposta Definitiva com reiteração pendente descarta a pendente e corrige o total", () => {
+  const aberta = abrirReiteracao({ numeroDiexHistorico: ["DIEx 1/2026"] }, "2026-12-05T00:00:00Z");
+  const pedido = { numeroDiexHistorico: ["DIEx 1/2026"], reiteracoes: aberta.total, reiteracoesLista: aberta.lista };
+  const r = registrarEnvio(pedido, { numero: "Ofício 7/2026", dataEnvio: "2026-12-11", acao: "DEFESA" });
+  assert.equal(r.lista.length, 0, "a pendente não fica presa");
+  assert.equal(r.total, 0, "contador não infla");
+  assert.equal(reiteracaoPendente({ ...pedido, reiteracoesLista: r.lista }), null);
+  assert.equal(r.rotulo, "Resposta definitiva");
+});
+
+test("Revisão #2: finalizar sem documento também descarta a reiteração aberta", () => {
+  const aberta = abrirReiteracao({}, "2026-12-05T00:00:00Z");
+  const d = descartarReiteracaoPendente({ reiteracoes: aberta.total, reiteracoesLista: aberta.lista });
+  assert.deepEqual([d.lista.length, d.total, d.descartada], [0, 0, true]);
+  const nada = descartarReiteracaoPendente({ reiteracoes: 2 });
+  assert.deepEqual([nada.total, nada.descartada], [2, false], "sem pendente nada muda");
+});
+
+test("Revisão #6: Resposta Definitiva não herda o prazo residual de uma diligência anterior", () => {
+  const r = registrarEnvio({}, { numero: "Ofício 7/2026", dataEnvio: "2026-12-11", prazo: "2026-12-20", acao: "DEFESA" });
+  assert.equal(r.historico[0].prazo, undefined);
+});
+
+test("Revisão #7: número repetido numa reiteração ainda gera a linha correspondente", () => {
+  const base = { numeroDiexHistorico: [{ numero: "DIEx 1/2026", dataEnvio: "2026-12-01" }] };
+  const aberta = abrirReiteracao(base, "2026-12-05T00:00:00Z");
+  const r = registrarEnvio({ ...base, reiteracoes: 1, reiteracoesLista: aberta.lista }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-07", prazo: "2026-12-14", acao: "DILIGENCIA" });
+  assert.equal(r.historico.length, 2);
+  assert.equal(r.historico[1].rotulo, "1ª reiteração");
+  assert.equal(numeroJaEnviado(base, " diex 1/2026 "), true);
+  assert.equal(numeroJaEnviado(base, "DIEx 2/2026"), false);
+});
+
+test("Revisão #8: dataCurta usa o parser de data civil (ISO com hora, inválida, vazia)", () => {
+  assert.equal(dataCurta("2026-12-14"), "14/12");
+  assert.equal(dataCurta("2026-12-14T10:30:00.000Z".slice(0, 10)), "14/12");
+  assert.equal(dataCurta("lixo"), "");
+  assert.equal(dataCurta(""), "");
+  assert.equal(dataCurta(undefined), "");
+});
+
+test("Revisão #10: setter único do prazo fatal DU (fatal + espelhos + interno)", () => {
+  assert.deepEqual(montarPatchPrazoFatalDU("2026-12-18", "2026-11-01"), {
+    prazoFatalDU: "2026-12-18", prazoFatal: "2026-12-18", finalPrazo: "2026-12-18", prazoInternoDU: "2026-12-16",
+  });
+  assert.deepEqual(montarPatchPrazoFatalDU("", "2026-11-01"), {
+    prazoFatalDU: null, prazoFatal: null, finalPrazo: null, prazoInternoDU: null,
+  });
 });
 
 // ---------------------------------------------------------------- Chat (item 3)

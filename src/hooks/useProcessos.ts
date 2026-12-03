@@ -9,6 +9,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   writeBatch,
   Timestamp,
@@ -587,7 +588,17 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
   // funcionar — sem isso, "Desfazer" usa o snapshot da ÚLTIMA transição de
   // fluxo registrada (que pode ser bem anterior), voltando pro lugar errado.
   const buscarSnapshotBruto = async (id: string): Promise<Record<string, unknown> | null> => {
-    const snap = await getDoc(doc(db, "processos", id));
+    const ref = doc(db, "processos", id);
+    // O listener principal já mantém o documento em cache, atualizado e com
+    // as escritas locais; lê dele primeiro para não somar uma ida ao servidor
+    // (latência) ao arrastar/reabrir. Sem cache, cai na leitura normal.
+    try {
+      const doCache = await getDocFromCache(ref);
+      if (doCache.exists()) return doCache.data() as Record<string, unknown>;
+    } catch {
+      /* documento fora do cache — lê do servidor */
+    }
+    const snap = await getDoc(ref);
     return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
   };
 

@@ -185,6 +185,21 @@ export function calcularPrazoInternoDU(prazoFatal: unknown, dataEntrada?: unknow
   return diaUtilAnteriorOuIgual(chaveDiaCivil(dInterno));
 }
 
+// ÚNICO ponto que monta os campos de prazo fatal de um processo DU para
+// gravação: o fatal (`prazoFatalDU`, lido pelo app) + os espelhos legados
+// (`prazoFatal`, `finalPrazo`) + o interno derivado. Cadastro, edição,
+// detalhes e reabertura usam esta função; nenhum outro lugar deve escrever
+// esses campos, para eles nunca divergirem entre si.
+export function montarPatchPrazoFatalDU(prazoFatal: unknown, dataEntrada?: unknown) {
+  const fatal = typeof prazoFatal === "string" ? prazoFatal.trim() : "";
+  return {
+    prazoFatalDU: fatal || null,
+    prazoFatal: fatal || null,
+    finalPrazo: fatal || null,
+    prazoInternoDU: calcularPrazoInternoDU(fatal, dataEntrada) || null,
+  };
+}
+
 type ProrrogacaoPA = {
   dias?: number | null;
   inicio?: string | null;

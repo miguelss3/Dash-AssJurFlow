@@ -20,9 +20,9 @@ import {
   ArrowDownLeft,
   type LucideIcon,
 } from "lucide-react";
-import { formatarData, diasRestantes, calcularPrazoInternoDU } from "@/lib/prazo";
+import { formatarData, diasRestantes, calcularPrazoInternoDU, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO, limparPrefixoDuplicado } from "@/components/modals/AcoesDUModalNovo/shared";
-import { listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
+import { contarReiteracoes, listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { useEffect, useState } from "react";
@@ -174,14 +174,9 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
     try {
       setSavingPrazosDU(true);
       const processoRef = doc(db, "processos", processo.id);
-      // O prazo fatal de um DU é lido de `prazoFatalDU` (ver useProcessos);
-      // gravar só `prazoFatal` aqui não surtia efeito. O prazo interno é
-      // sempre derivado do fatal, então é recalculado junto.
+      // Prazo fatal e interno vêm do setter único (ver montarPatchPrazoFatalDU).
       await updateDoc(processoRef, sanitizarPatch({
-        prazoFatalDU: prazoFatalEdit,
-        prazoFatal: prazoFatalEdit,
-        finalPrazo: prazoFatalEdit,
-        prazoInternoDU: calcularPrazoInternoDU(prazoFatalEdit, processo.dataEntrada),
+        ...montarPatchPrazoFatalDU(prazoFatalEdit, processo.dataEntrada),
         "pedidoSubsidios.prazoResposta": prazoRespostaEdit,
         "pedidoSubsidios.dataPrazo": prazoRespostaEdit,
         atualizadoEm: new Date().toISOString(),
@@ -425,8 +420,8 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
               {processo.status !== "concluido" && (
                 <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200">{badgeSituacaoDU}</Badge>
               )}
-              {(pedido?.reiteracoes ?? 0) > 0 && (
-                <Badge variant="outline" className="bg-orange-100 text-orange-900 border-orange-300 font-semibold">{pedido?.reiteracoes}ª Reiteração</Badge>
+              {contarReiteracoes(pedido) > 0 && (
+                <Badge variant="outline" className="bg-orange-100 text-orange-900 border-orange-300 font-semibold">{contarReiteracoes(pedido)}ª Reiteração</Badge>
               )}
               {processo.status === "concluido" && (
                 <Badge variant="outline" className="bg-green-50 text-green-800 border-green-300">
@@ -468,6 +463,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                     : "";
                 const reiteracaoDoEnvio = (rotulo: string) =>
                   listaReiteracoes(pedido).find((r) => rotuloReiteracao(r.ordem) === rotulo);
+                const historicoTemRotulo = historicoEnviado.some((item) => rotuloDoEnvio(item) !== "");
 
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -591,7 +587,11 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                               : limparPrefixoDuplicado(doc);
                             const dataEnvio = ehObjeto ? doc.dataEnvio : undefined;
                             const prazoDoc = ehObjeto && doc.prazo ? doc.prazo : prazoRespostaDoc;
-                            const rotuloEnvio = rotuloDoEnvio(doc);
+                            // Processo anterior às etiquetas (nenhum envio tem
+                            // `rotulo`): só o primeiro é identificável com
+                            // segurança — o resto pode ter linhas duplicadas
+                            // do formato antigo, então não é rotulado.
+                            const rotuloEnvio = rotuloDoEnvio(doc) || (!historicoTemRotulo && idx === 0 ? "Pedido original" : "");
                             const reiteracaoEnvio = rotuloEnvio ? reiteracaoDoEnvio(rotuloEnvio) : undefined;
                             const assinadoPor = reiteracaoEnvio?.assinadoPor;
 

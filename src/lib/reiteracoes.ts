@@ -1,4 +1,5 @@
 import type { EnvioHistoricoDU, PedidoSubsidios, ReiteracaoDU } from "@/types/processo";
+import { toDateLocal } from "./prazo";
 
 // Reiterações do fluxo DU. Cada reiteração é aberta quando o pedido volta à
 // Chefia (devolução manual ou Robô Vigia) e fica "pendente" até o documento
@@ -59,41 +60,73 @@ export interface EnvioDU {
   acao?: "DILIGENCIA" | "DEFESA";
 }
 
+// O número já consta nos documentos enviados deste pedido?
+export function numeroJaEnviado(pedido: PedidoBruto, numero: string): boolean {
+  const bruto = lerPedido(pedido).numeroDiexHistorico;
+  if (!Array.isArray(bruto)) return false;
+  const alvo = numero.trim().toLowerCase();
+  return bruto.some((item) => (typeof item === "string" ? item : item?.numero || "").trim().toLowerCase() === alvo);
+}
+
+// Descarta a reiteração aberta que não chegou a gerar documento (ex.: a
+// Chefia optou por encerrar com a Resposta Definitiva). Sem isso ela ficaria
+// pendente para sempre, sem número, inflando o total.
+export function descartarReiteracaoPendente(pedido: PedidoBruto): {
+  lista: ReiteracaoDU[];
+  total: number;
+  descartada: boolean;
+} {
+  const lista = listaReiteracoes(pedido);
+  const total = contarReiteracoes(pedido);
+  if (!reiteracaoPendente(pedido)) return { lista, total, descartada: false };
+  return { lista: lista.slice(0, -1), total: Math.max(0, total - 1), descartada: true };
+}
+
 // Registra um documento enviado: uma única linha no histórico de Enviados
 // (documento combinado DIEx+Ofício numa linha só), com a etiqueta do envio, e
-// vincula o documento à reiteração pendente, se houver.
+// vincula o documento à reiteração pendente, se houver. A Resposta Definitiva
+// não é uma reiteração: encerra a pendente (descartando-a) e não tem prazo.
 export function registrarEnvio(pedido: PedidoBruto, envio: EnvioDU) {
   const bruto = lerPedido(pedido).numeroDiexHistorico;
   const historico: Array<string | EnvioHistoricoDU> = Array.isArray(bruto) ? [...bruto] : [];
-  const lista = listaReiteracoes(pedido).map((r) => ({ ...r }));
-  const pendente = reiteracaoPendente(pedido) ? lista[lista.length - 1] : null;
   const ehResposta = envio.acao === "DEFESA";
+
+  let lista = listaReiteracoes(pedido).map((r) => ({ ...r }));
+  let total = contarReiteracoes(pedido);
+  let pendente = reiteracaoPendente(pedido) ? lista[lista.length - 1] : null;
+  const totalAntes = total;
+  if (ehResposta && pendente) {
+    lista = lista.slice(0, -1);
+    total = Math.max(0, total - 1);
+    pendente = null;
+  }
 
   let rotulo: string | undefined;
   if (ehResposta) rotulo = "Resposta definitiva";
   else if (pendente) rotulo = rotuloReiteracao(pendente.ordem);
-  else if (contarReiteracoes(pedido) === 0) rotulo = "Pedido original";
+  else if (totalAntes === 0) rotulo = "Pedido original";
 
-  if (pendente && !ehResposta) {
+  const prazo = ehResposta ? "" : envio.prazo || "";
+
+  if (pendente) {
     pendente.numero = envio.numero;
     pendente.dataEnvio = envio.dataEnvio;
     if (envio.diex) pendente.diex = envio.diex;
     if (envio.oficio) pendente.oficio = envio.oficio;
     if (envio.assinadoPor) pendente.assinadoPor = envio.assinadoPor;
-    if (envio.prazo) pendente.prazo = envio.prazo;
+    if (prazo) pendente.prazo = prazo;
   }
 
-  const jaExiste = historico.some(
-    (item) => (typeof item === "string" ? item : item?.numero) === envio.numero,
-  );
-  if (!jaExiste) {
+  // Repetir o número só é ignorado fora de uma reiteração; numa reiteração a
+  // linha é sempre gravada, para o histórico acompanhar a lista.
+  if (!numeroJaEnviado(pedido, envio.numero) || pendente) {
     const item: EnvioHistoricoDU = { numero: envio.numero, dataEnvio: envio.dataEnvio };
-    if (envio.prazo) item.prazo = envio.prazo;
+    if (prazo) item.prazo = prazo;
     if (rotulo) item.rotulo = rotulo;
     historico.push(item);
   }
 
-  return { historico, lista, rotulo, ordem: pendente && !ehResposta ? pendente.ordem : null };
+  return { historico, lista, total, rotulo, ordem: pendente ? pendente.ordem : null };
 }
 
 // Último documento enviado (para o cabeçalho "último envio" na Chefia/SPED).
@@ -108,8 +141,11 @@ export function ultimoEnvioHistorico(pedido: PedidoBruto): { numero: string; pra
   return null;
 }
 
-// "2025-12-14" → "14/12" (rótulo curto do card).
-export function dataCurta(dataISO?: string | null): string {
-  const m = String(dataISO || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}/${m[2]}` : "";
+// "2026-12-14" → "14/12" (rótulo curto do card). Usa o mesmo parser de data
+// civil do resto do app (toDateLocal), sem regex própria.
+export function dataCurta(valor?: unknown): string {
+  const d = toDateLocal(valor);
+  if (!d) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
 }

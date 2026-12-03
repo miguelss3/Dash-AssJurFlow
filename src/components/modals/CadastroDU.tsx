@@ -13,7 +13,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
-import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData } from "@/lib/prazo";
+import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
@@ -261,12 +261,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         origemDU,
         secaoDU,
         isMS,
-        prazoInternoDU: prazoInternoDU || null,
-        prazoFatalDU: prazoFatalDU || null,
-        // Na edição, também zera os espelhos legados: versões antigas do
-        // fluxo gravavam o "prazo de resposta" nesses campos, e o mapeamento
-        // (useProcessos) cai neles quando prazoFatalDU está vazio.
-        ...(processo?.id ? { prazoFatal: prazoFatalDU || null, finalPrazo: prazoFatalDU || null } : {}),
+        ...montarPatchPrazoFatalDU(prazoFatalDU, dataEntrada),
         notificacaoAdminPendente: true,
         notificacaoAdminEm: agoraISO,
         notificacaoAdminPorNome: autorCadastro,

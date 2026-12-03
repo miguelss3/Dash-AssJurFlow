@@ -1,0 +1,2685 @@
+diff --git a/firebase.json b/firebase.json
+index 58dc86a..9db03a7 100644
+--- a/firebase.json
++++ b/firebase.json
+@@ -57,11 +57,6 @@
+         "function": "resetarSenhaUsuario",
+         "region": "us-central1"
+       },
+-      {
+-        "source": "/api/geminiChat",
+-        "function": "geminiChat",
+-        "region": "us-central1"
+-      },
+       {
+         "source": "**",
+         "destination": "/index.html"
+diff --git a/functions/index.js b/functions/index.js
+index 37d7b5a..1eb0b4c 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -11,6 +11,21 @@ const auth = admin.auth();
+ 
+ const ADMIN_EMAILS = new Set(["miguelss3@yahoo.com.br"]);
+ 
++// Eventos de segurança em formato estruturado (campo `securityEvent`), para
++// filtrar no Cloud Logging e alimentar alertas. Nunca registra senha, token
++// ou o corpo da requisição — só quem fez, de onde e o que tentou.
++function logSeguranca(evento, req, detalhes = {}, severidade = "WARNING") {
++  const encaminhado = String((req.headers && req.headers["x-forwarded-for"]) || "").split(",")[0].trim();
++  const entrada = {
++    securityEvent: evento,
++    ip: encaminhado || req.ip || null,
++    origin: (req.headers && req.headers.origin) || null,
++    ...detalhes,
++  };
++  if (severidade === "INFO") functions.logger.info(`SECURITY_EVENT ${evento}`, entrada);
++  else functions.logger.warn(`SECURITY_EVENT ${evento}`, entrada);
++}
++
+ const ALLOWED_ORIGINS = new Set([
+   "https://assjur-flow-12rm.web.app",
+   "https://assjur-flow-12rm.firebaseapp.com",
+@@ -132,6 +147,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
+     const authHeader = req.headers.authorization || "";
+     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+     if (!token) {
++      logSeguranca("TOKEN_AUSENTE", req, { funcao: "deleteUserAccount" });
+       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
+       return;
+     }
+@@ -141,6 +157,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
+       decodedToken = await auth.verifyIdToken(token);
+     } catch (e) {
+       console.error("verifyIdToken failed:", e.message);
++      logSeguranca("TOKEN_INVALIDO", req, { funcao: "deleteUserAccount" });
+       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
+       return;
+     }
+@@ -157,6 +174,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
+ 
+     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
+       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
++      logSeguranca("ACESSO_NEGADO", req, { funcao: "deleteUserAccount", callerUid, callerEmail });
+       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem excluir usuários." });
+       return;
+     }
+@@ -193,6 +211,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
+     // acima bloquearia, mas cobre o e-mail também, por segurança).
+     const emailAlvoCheck = String(userRecord.email || (data && data.email) || "").trim().toLowerCase();
+     if (ADMIN_EMAILS.has(emailAlvoCheck) && !ADMIN_EMAILS.has(callerEmail)) {
++      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "deleteUserAccount", callerUid, callerEmail });
+       res.status(403).json({ error: "permission-denied", message: "Esta conta é protegida e só pode ser removida pelo próprio Admin Universal." });
+       return;
+     }
+@@ -256,6 +275,7 @@ exports.deleteUserAccount = functions.region("us-central1").https.onRequest(asyn
+       console.error("Firestore cleanup error (auth já removido):", firestoreErr.message);
+     }
+ 
++    logSeguranca("USUARIO_EXCLUIDO", req, { funcao: "deleteUserAccount", callerUid, callerEmail, alvoUid: uid }, "INFO");
+     res.json({ ok: true, uid });
+ 
+   } catch (e) {
+@@ -290,6 +310,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
+     const authHeader = req.headers.authorization || "";
+     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+     if (!token) {
++      logSeguranca("TOKEN_AUSENTE", req, { funcao: "resetarSenhaUsuario" });
+       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
+       return;
+     }
+@@ -299,6 +320,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
+       decodedToken = await auth.verifyIdToken(token);
+     } catch (e) {
+       console.error("verifyIdToken failed:", e.message);
++      logSeguranca("TOKEN_INVALIDO", req, { funcao: "resetarSenhaUsuario" });
+       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
+       return;
+     }
+@@ -315,6 +337,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
+ 
+     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
+       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
++      logSeguranca("ACESSO_NEGADO", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail });
+       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem redefinir senhas." });
+       return;
+     }
+@@ -349,6 +372,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
+     // Conta protegida do Admin Universal: só ele mesmo redefine a própria senha.
+     const emailAlvoCheck = String(userRecord.email || (data && data.email) || "").trim().toLowerCase();
+     if (ADMIN_EMAILS.has(emailAlvoCheck) && !ADMIN_EMAILS.has(callerEmail)) {
++      logSeguranca("CONTA_PROTEGIDA_TENTATIVA", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail });
+       res.status(403).json({ error: "permission-denied", message: "Esta conta é protegida — só o próprio Admin Universal pode redefinir a senha dela." });
+       return;
+     }
+@@ -366,6 +390,7 @@ exports.resetarSenhaUsuario = functions.region("us-central1").https.onRequest(as
+       return;
+     }
+ 
++    logSeguranca("SENHA_REDEFINIDA", req, { funcao: "resetarSenhaUsuario", callerUid, callerEmail, alvoUid: uid }, "INFO");
+     res.json({ ok: true, uid });
+   } catch (e) {
+     console.error("resetarSenhaUsuario unhandled error:", e.message, e.stack);
+@@ -392,6 +417,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
+     const authHeader = req.headers.authorization || "";
+     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+     if (!token) {
++      logSeguranca("TOKEN_AUSENTE", req, { funcao: "criarUsuarioAdmin" });
+       res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
+       return;
+     }
+@@ -401,6 +427,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
+       decodedToken = await auth.verifyIdToken(token);
+     } catch (e) {
+       console.error("verifyIdToken failed:", e.message);
++      logSeguranca("TOKEN_INVALIDO", req, { funcao: "criarUsuarioAdmin" });
+       res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
+       return;
+     }
+@@ -417,6 +444,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
+ 
+     if (!profileIndicatesAdmin(callerProfile, callerEmail)) {
+       console.log("permission-denied for:", callerEmail, "profile:", JSON.stringify(callerProfile));
++      logSeguranca("ACESSO_NEGADO", req, { funcao: "criarUsuarioAdmin", callerUid, callerEmail });
+       res.status(403).json({ error: "permission-denied", message: "Somente perfis administrativos podem criar usuários." });
+       return;
+     }
+@@ -469,6 +497,7 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
+       return;
+     }
+ 
++    logSeguranca("USUARIO_CRIADO", req, { funcao: "criarUsuarioAdmin", callerUid, callerEmail, alvoUid: userRecord.uid }, "INFO");
+     res.status(200).json({ ok: true, uid: userRecord.uid });
+   } catch (e) {
+     console.error("criarUsuarioAdmin unhandled error:", e.message, e.stack);
+@@ -477,164 +506,3 @@ exports.criarUsuarioAdmin = functions.region("us-central1").https.onRequest(asyn
+     }
+   }
+ });
+-
+-// ──────────────────────────────────────────────────────────────────────────────
+-// geminiChat — Assistente IA via Google Gemini 2.5 Flash
+-// Chave da API lida de variável de ambiente GEMINI_KEY (functions/.env)
+-// Rate limit: 20 perguntas por usuário por dia (Firestore: ia_usage/{uid})
+-// ──────────────────────────────────────────────────────────────────────────────
+-exports.geminiChat = functions.region("us-central1").https.onRequest(async (req, res) => {
+-  setCorsHeaders(req, res);
+-
+-  if (req.method === "OPTIONS") {
+-    res.status(204).send("");
+-    return;
+-  }
+-
+-  if (req.method !== "POST") {
+-    res.status(405).json({ error: "method-not-allowed" });
+-    return;
+-  }
+-
+-  try {
+-    // Autenticação
+-    const authHeader = req.headers.authorization || "";
+-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+-    if (!token) {
+-      res.status(401).json({ error: "unauthenticated", message: "Usuário não autenticado." });
+-      return;
+-    }
+-
+-    let decodedToken;
+-    try {
+-      decodedToken = await auth.verifyIdToken(token);
+-    } catch (e) {
+-      res.status(401).json({ error: "unauthenticated", message: "Token inválido." });
+-      return;
+-    }
+-
+-    const uid = decodedToken.uid;
+-    const callerEmail = String(decodedToken.email || "").trim().toLowerCase();
+-
+-    // V4.0 — exige perfil real cadastrado em `usuarios`, não apenas uma conta
+-    // autenticada qualquer. Sem isso, uma leva de contas auto-cadastradas no
+-    // Firebase Auth (fora do fluxo oficial de criação via admin) poderia criar
+-    // uma conta por chamada e multiplicar o limite de 20 perguntas/dia por uid.
+-    let callerProfile = null;
+-    try {
+-      callerProfile = await loadCallerProfile(uid, callerEmail);
+-    } catch (e) {
+-      console.error("loadCallerProfile failed:", e.message);
+-    }
+-    if (!callerProfile) {
+-      res.status(403).json({ error: "permission-denied", message: "Perfil não cadastrado no sistema." });
+-      return;
+-    }
+-
+-    // Rate limiting: 20 perguntas por dia por usuário
+-    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+-    const rateLimitRef = db.collection("ia_usage").doc(uid);
+-    const rateLimitDoc = await rateLimitRef.get();
+-
+-    if (rateLimitDoc.exists) {
+-      const rlData = rateLimitDoc.data();
+-      if (rlData.date === today && rlData.count >= 20) {
+-        res.status(429).json({
+-          error: "rate-limited",
+-          message: "Limite diário de 20 perguntas atingido. Tente novamente amanhã.",
+-        });
+-        return;
+-      }
+-      if (rlData.date === today) {
+-        await rateLimitRef.update({ count: admin.firestore.FieldValue.increment(1) });
+-      } else {
+-        await rateLimitRef.set({ date: today, count: 1 });
+-      }
+-    } else {
+-      await rateLimitRef.set({ date: today, count: 1 });
+-    }
+-
+-    // Parse do body
+-    let body = req.body || {};
+-    if (Buffer.isBuffer(body)) {
+-      try { body = JSON.parse(body.toString()); } catch { body = {}; }
+-    }
+-    if (typeof body === "string") {
+-      try { body = JSON.parse(body); } catch { body = {}; }
+-    }
+-
+-    const message = String(body.message || "").trim().slice(0, 1000);
+-    const context = String(body.context || "").trim().slice(0, 2000);
+-
+-    if (!message) {
+-      res.status(400).json({ error: "invalid-argument", message: "Mensagem não pode ser vazia." });
+-      return;
+-    }
+-
+-    const geminiKey = process.env.GEMINI_KEY;
+-    if (!geminiKey) {
+-      res.status(503).json({ error: "service-unavailable", message: "Assistente IA não configurado." });
+-      return;
+-    }
+-
+-    const prompt = `Você é um assistente jurídico do sistema AssJur Flow, que auxilia a Assessoria Jurídica da 12ª Região Militar do Brasil na gestão de processos administrativos militares. Responda de forma concisa, profissional e objetiva em português brasileiro. Baseie suas respostas no contexto fornecido. Quando não tiver informação suficiente, diga claramente.
+-
+-Contexto atual do sistema:
+-${context}
+-
+-Pergunta: ${message}`;
+-
+-    let geminiRes;
+-    try {
+-      geminiRes = await fetch(
+-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+-        {
+-          method: "POST",
+-          headers: { "Content-Type": "application/json" },
+-          body: JSON.stringify({
+-            contents: [{ parts: [{ text: prompt }] }],
+-            generationConfig: { temperature: 0.4, maxOutputTokens: 512 },
+-          }),
+-        }
+-      );
+-    } catch (fetchErr) {
+-      console.error("Gemini fetch network error:", fetchErr.message);
+-      res.status(502).json({ error: "network-error", message: "Erro de rede ao conectar com a IA. Verifique a configuração." });
+-      return;
+-    }
+-
+-    const geminiBodyText = await geminiRes.text();
+-
+-    if (!geminiRes.ok) {
+-      console.error("Gemini API error:", geminiRes.status, geminiBodyText);
+-      let userMsg = "Erro ao consultar a IA. Tente novamente em instantes.";
+-      try {
+-        const errJson = JSON.parse(geminiBodyText);
+-        const apiMsg = errJson?.error?.message;
+-        if (apiMsg) userMsg = `Gemini: ${apiMsg}`;
+-      } catch { /* ignora */ }
+-      res.status(502).json({ error: "upstream-error", message: userMsg });
+-      return;
+-    }
+-
+-    let geminiData;
+-    try {
+-      geminiData = JSON.parse(geminiBodyText);
+-    } catch (parseErr) {
+-      console.error("Gemini response parse error:", parseErr.message, geminiBodyText.slice(0, 200));
+-      res.status(502).json({ error: "parse-error", message: "Resposta inesperada da IA." });
+-      return;
+-    }
+-
+-    const reply =
+-      geminiData?.candidates?.[0]?.content?.parts?.[0]?.text ||
+-      "Não foi possível gerar uma resposta.";
+-
+-    res.json({ ok: true, reply });
+-  } catch (e) {
+-    console.error("geminiChat unhandled error:", e.message, e.stack);
+-    if (!res.headersSent) {
+-      res.status(500).json({ error: "internal", message: e.message || "Erro interno." });
+-    }
+-  }
+-});
+\ No newline at end of file
+diff --git a/package.json b/package.json
+index 1fcad6f..1b6aee8 100644
+--- a/package.json
++++ b/package.json
+@@ -69,6 +69,7 @@
+     "vite": "^7.3.1"
+   },
+   "overrides": {
+-    "esbuild": "^0.28.1"
++    "esbuild": "^0.28.1",
++    "@grpc/grpc-js": "^1.14.0"
+   }
+ }
+diff --git a/src/components/CardDU.tsx b/src/components/CardDU.tsx
+index 3508a49..5e5daec 100644
+--- a/src/components/CardDU.tsx
++++ b/src/components/CardDU.tsx
+@@ -30,6 +30,7 @@ import {
+   Building2,
+   AlertCircle,
+   Sparkles,
++  RefreshCw,
+ } from "lucide-react";
+ import { toast } from "sonner";
+ import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, Timestamp } from "firebase/firestore";
+@@ -37,6 +38,7 @@ import { db } from "@/lib/firebase";
+ import { useAuth } from "@/hooks/useAuth";
+ import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo, dataCivilAtual, ehDiaUtil } from "@/lib/prazo";
+ import { registrarErro } from "@/lib/errorLog";
++import { contarReiteracoes, dataCurta, rotuloReiteracao, ultimaReiteracaoEnviada } from "@/lib/reiteracoes";
+ import { getBadgeSituacaoDUContextual } from "@/lib/utils";
+ import { gerarResumoDU } from "@/lib/resumoProcesso";
+ import { DetalhesModalDU } from "./DetalhesModalDU";
+@@ -88,6 +90,8 @@ const CardDUComponent = ({
+   // CORREÇÃO: garantir uso de 'corDestaque' (com 'a')
+   const fundoDestaque = /^#([0-9a-fA-F]{6})$/.test(corDestaque || "") ? `${corDestaque}33` : undefined;
+   const nivelDU = nivelUrgenciaDU(p.prazoFatal || p.finalPrazo, siteSettings);
++  const totalReiteracoes = contarReiteracoes(p.pedidoSubsidios);
++  const ultimaReiteracao = ultimaReiteracaoEnviada(p.pedidoSubsidios);
+ 
+   const { attributes, listeners, setNodeRef, transform, isDragging: isBeingDragged } = useDraggable({
+     id: p.id,
+@@ -231,7 +235,7 @@ const CardDUComponent = ({
+         style={style}
+         {...listeners}
+         {...attributes}
+-        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
++        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing min-w-0 max-w-full ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
+         onClick={() => {
+           if (!isBeingDragged && !isDragging) {
+             marcarComoLido();
+@@ -247,11 +251,11 @@ const CardDUComponent = ({
+           </div>
+         )}
+ 
+-        <div className="flex flex-col gap-3">
++        <div className="flex flex-col gap-3 min-w-0">
+           <div className="flex items-center justify-between gap-2 flex-wrap">
+-            <div className="flex items-center gap-2 flex-wrap">
++            <div className="flex items-center gap-2 flex-wrap min-w-0">
+               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">DU</span>
+-              <span className="text-xs font-mono font-bold text-slate-500">{p.numero}</span>
++              <span className="text-xs font-mono font-bold text-slate-500 break-all min-w-0">{p.numero}</span>
+               {p.isMS && (
+                 <Badge variant="destructive" className="text-[10px] h-5"><AlertCircle className="w-3 h-3 mr-1" /> MS</Badge>
+               )}
+@@ -270,8 +274,8 @@ const CardDUComponent = ({
+               ) : badgeAcaoChefia ? (
+                 <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-700 bg-amber-50">{badgeAcaoChefia}</Badge>
+               ) : null}
+-              {(p.pedidoSubsidios?.reiteracoes || 0) > 0 && (
+-                <Badge variant="outline" className="text-[10px] h-5 border-indigo-300 text-indigo-700 bg-indigo-50">Reiterações: {p.pedidoSubsidios?.reiteracoes}</Badge>
++              {totalReiteracoes > 0 && (
++                <Badge variant="outline" className="text-[10px] h-5 border-indigo-300 text-indigo-700 bg-indigo-50">Reiterações: {totalReiteracoes}</Badge>
+               )}
+             </div>
+           </div>
+@@ -289,6 +293,20 @@ const CardDUComponent = ({
+                 <AlertCircle className="w-3 h-3" /> <span className="font-semibold">Fatal:</span> <span>{formatarData(p.prazoFatal)}</span>
+               </div>
+             )}
++            {p.pedidoSubsidios?.situacaoFluxo === "AGUARDANDO_RESPOSTA" && p.pedidoSubsidios?.prazoResposta && (
++              <div className="flex items-center gap-1 text-indigo-600">
++                <Clock className="w-3 h-3" /> <span className="font-semibold">Subsídios:</span> <span>{formatarData(p.pedidoSubsidios.prazoResposta)}</span>
++              </div>
++            )}
++            {ultimaReiteracao && (
++              <div className="flex items-center gap-1 text-indigo-700 basis-full">
++                <RefreshCw className="w-3 h-3 shrink-0" />
++                <span className="font-semibold">{rotuloReiteracao(ultimaReiteracao.ordem)}:</span>
++                <span className="break-all">{ultimaReiteracao.numero}</span>
++                {ultimaReiteracao.prazo && <span>· prazo {dataCurta(ultimaReiteracao.prazo)}</span>}
++                {totalReiteracoes > 1 && <span className="text-indigo-500">({totalReiteracoes} no total)</span>}
++              </div>
++            )}
+           </div>
+ 
+           {(p.status === "concluido"
+@@ -302,17 +320,17 @@ const CardDUComponent = ({
+             </span>
+           )}
+ 
+-          <div className="text-xs text-slate-600 space-y-1">
+-            <p className="flex items-center gap-1"><User className="w-3 h-3" /> <strong>Parte:</strong> {p.cliente}</p>
++          <div className="text-xs text-slate-600 space-y-1 min-w-0">
++            <p className="flex items-start gap-1 min-w-0 break-words"><User className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Parte:</strong> {p.cliente}</span></p>
+             {p.dataEntrada && (
+-              <p className="flex items-center gap-1 text-slate-500"><Calendar className="w-3 h-3" /> <strong>Entrada:</strong> {formatarData(p.dataEntrada)}</p>
++              <p className="flex items-start gap-1 text-slate-500"><Calendar className="w-3 h-3 mt-0.5 shrink-0" /> <span><strong>Entrada:</strong> {formatarData(p.dataEntrada)}</span></p>
+             )}
+-            <div className="flex items-center gap-3">
+-              {p.secaoDU && <p className="flex items-center gap-1"><Building2 className="w-3 h-3" /> <strong>Seção:</strong> {p.secaoDU}</p>}
+-              {p.origemDU && <p className="flex items-center gap-1"><Mail className="w-3 h-3" /> <strong>Origem:</strong> {p.origemDU}</p>}
++            <div className="flex flex-wrap items-start gap-x-3 gap-y-1 min-w-0">
++              {p.secaoDU && <p className="flex items-start gap-1 min-w-0 break-words"><Building2 className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Seção:</strong> {p.secaoDU}</span></p>}
++              {p.origemDU && <p className="flex items-start gap-1 min-w-0 break-words"><Mail className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0"><strong>Origem:</strong> {p.origemDU}</span></p>}
+             </div>
+             {p.responsavel && (
+-              <p className="flex items-center gap-1 text-sky-700 font-semibold"><User className="w-3 h-3" /> Assessor: {p.responsavel}</p>
++              <p className="flex items-start gap-1 text-sky-700 font-semibold min-w-0 break-words"><User className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0">Assessor: {p.responsavel}</span></p>
+             )}
+           </div>
+ 
+@@ -320,7 +338,7 @@ const CardDUComponent = ({
+             <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-sky-700 mb-1">
+               <Sparkles className="w-3 h-3" /> Resumo
+             </div>
+-            <div className="text-[11px] text-slate-600 leading-snug">{gerarResumoDU(p)}</div>
++            <div className="text-[11px] text-slate-600 leading-snug break-words">{gerarResumoDU(p)}</div>
+           </div>
+ 
+           {showActions && (
+@@ -498,5 +516,8 @@ export const CardDU = memo(CardDUComponent, (prevProps, nextProps) => {
+     && pPrev.atualizadoEm === pNext.atualizadoEm
+     && (psPrev?.situacaoFluxo ?? null) === (psNext?.situacaoFluxo ?? null)
+     && (psPrev?.reiteracoes ?? null) === (psNext?.reiteracoes ?? null)
++    && (psPrev?.reiteracoesLista?.length ?? 0) === (psNext?.reiteracoesLista?.length ?? 0)
++    && ultimaReiteracaoEnviada(psPrev)?.numero === ultimaReiteracaoEnviada(psNext)?.numero
++    && (psPrev?.prazoResposta ?? null) === (psNext?.prazoResposta ?? null)
+   );
+ });
+diff --git a/src/components/DetalhesModalDU.tsx b/src/components/DetalhesModalDU.tsx
+index 651cfb5..fd95000 100644
+--- a/src/components/DetalhesModalDU.tsx
++++ b/src/components/DetalhesModalDU.tsx
+@@ -20,7 +20,9 @@ import {
+   ArrowDownLeft,
+   type LucideIcon,
+ } from "lucide-react";
+-import { formatarData, diasRestantes } from "@/lib/prazo";
++import { formatarData, diasRestantes, calcularPrazoInternoDU } from "@/lib/prazo";
++import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO, limparPrefixoDuplicado } from "@/components/modals/AcoesDUModalNovo/shared";
++import { listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
+ import { getBadgeSituacaoDUContextual } from "@/lib/utils";
+ import { Separator } from "@/components/ui/separator";
+ import { useEffect, useState } from "react";
+@@ -59,17 +61,18 @@ function dataCivilAtual(): string {
+ // Mapeia o histórico do Firestore (strings legadas OU objetos) para o
+ // formato uniforme usado no editor.
+ function mapearHistoricoParaForm(
+-  raw: Array<string | { numero?: string; dataEnvio?: string; prazo?: string; nomeDocumento?: string }> | undefined,
+-): Array<{ numero: string; dataEnvio: string; prazo: string }> {
++  raw: Array<string | { numero?: string; dataEnvio?: string; prazo?: string; nomeDocumento?: string; rotulo?: string }> | undefined,
++): Array<{ numero: string; dataEnvio: string; prazo: string; rotulo?: string }> {
+   if (!Array.isArray(raw)) return [];
+   return raw.map((doc) => {
+     if (typeof doc === "string") {
+       return { numero: doc, dataEnvio: "", prazo: "" };
+     }
+     return {
+-      numero: doc?.numero || doc?.nomeDocumento || "",
++      numero: limparPrefixoDuplicado(doc?.numero || doc?.nomeDocumento || ""),
+       dataEnvio: dataSomente(doc?.dataEnvio || ""),
+       prazo: doc?.prazo || "",
++      ...(doc?.rotulo ? { rotulo: doc.rotulo } : {}),
+     };
+   });
+ }
+@@ -108,7 +111,6 @@ function construirListaRecebidos(processo: Processo): string[] {
+ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalDUProps) {
+   const [editandoPrazosDU, setEditandoPrazosDU] = useState(false);
+   const [savingPrazosDU, setSavingPrazosDU] = useState(false);
+-  const [prazoInternoEdit, setPrazoInternoEdit] = useState("");
+   const [prazoFatalEdit, setPrazoFatalEdit] = useState("");
+   const [prazoRespostaEdit, setPrazoRespostaEdit] = useState("");
+   const [editandoEnviados, setEditandoEnviados] = useState(false);
+@@ -116,13 +118,12 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+   const [editandoRecebidos, setEditandoRecebidos] = useState(false);
+   const [savingRecebidos, setSavingRecebidos] = useState(false);
+   const [historicoEdit, setHistoricoEdit] = useState<
+-    Array<{ numero: string; dataEnvio: string; prazo: string }>
++    Array<{ numero: string; dataEnvio: string; prazo: string; rotulo?: string }>
+   >([]);
+   const [recebidosEdit, setRecebidosEdit] = useState<Array<{ numero: string; dataRecebimento: string }>>([]);
+ 
+   useEffect(() => {
+     if (!open || !processo) return;
+-    setPrazoInternoEdit(processo.prazo || "");
+     setPrazoFatalEdit(processo.prazoFatal || "");
+     setPrazoRespostaEdit(processo.pedidoSubsidios?.prazoResposta || "");
+     setEditandoPrazosDU(false);
+@@ -173,10 +174,16 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+     try {
+       setSavingPrazosDU(true);
+       const processoRef = doc(db, "processos", processo.id);
++      // O prazo fatal de um DU é lido de `prazoFatalDU` (ver useProcessos);
++      // gravar só `prazoFatal` aqui não surtia efeito. O prazo interno é
++      // sempre derivado do fatal, então é recalculado junto.
+       await updateDoc(processoRef, sanitizarPatch({
+-        prazo: prazoInternoEdit,
++        prazoFatalDU: prazoFatalEdit,
+         prazoFatal: prazoFatalEdit,
++        finalPrazo: prazoFatalEdit,
++        prazoInternoDU: calcularPrazoInternoDU(prazoFatalEdit, processo.dataEntrada),
+         "pedidoSubsidios.prazoResposta": prazoRespostaEdit,
++        "pedidoSubsidios.dataPrazo": prazoRespostaEdit,
+         atualizadoEm: new Date().toISOString(),
+       }));
+       setEditandoPrazosDU(false);
+@@ -212,9 +219,10 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+           const numero = h.numero.trim();
+           const dataEnvioSomente = dataSomente(h.dataEnvio.trim());
+           const prazoTrim = h.prazo.trim();
+-          const item: { numero: string; dataEnvio?: string; prazo?: string } = { numero };
++          const item: { numero: string; dataEnvio?: string; prazo?: string; rotulo?: string } = { numero };
+           if (dataEnvioSomente) item.dataEnvio = dataEnvioSomente;
+           if (prazoTrim) item.prazo = prazoTrim;
++          if (h.rotulo) item.rotulo = h.rotulo;
+           return item;
+         })
+         .filter((h) => h.numero.length > 0);
+@@ -454,12 +462,12 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                 const diasResposta = prazoRespostaDoc ? diasRestantes(prazoRespostaDoc) : null;
+                 const respondido = !!docRecebido;
+ 
+-                const rotuloPorIndice = (idx: number, total: number) => {
+-                  if (idx === 0) return "Pedido Original";
+-                  return `${idx}ª Reiteração`;
+-                  // (total apenas para futuras evoluções; mantido por simetria)
+-                  void total;
+-                };
++                const rotuloDoEnvio = (item: unknown): string =>
++                  typeof item === "object" && item !== null
++                    ? String((item as { rotulo?: string }).rotulo || "")
++                    : "";
++                const reiteracaoDoEnvio = (rotulo: string) =>
++                  listaReiteracoes(pedido).find((r) => rotuloReiteracao(r.ordem) === rotulo);
+ 
+                 return (
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+@@ -579,10 +587,13 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                             // formato estruturado { numero, dataEnvio, prazo }.
+                             const ehObjeto = typeof doc === "object" && doc !== null;
+                             const numeroDoc = ehObjeto
+-                              ? (doc.numero || doc.nomeDocumento || "Documento sem número")
+-                              : doc;
++                              ? limparPrefixoDuplicado(doc.numero || doc.nomeDocumento || "Documento sem número")
++                              : limparPrefixoDuplicado(doc);
+                             const dataEnvio = ehObjeto ? doc.dataEnvio : undefined;
+                             const prazoDoc = ehObjeto && doc.prazo ? doc.prazo : prazoRespostaDoc;
++                            const rotuloEnvio = rotuloDoEnvio(doc);
++                            const reiteracaoEnvio = rotuloEnvio ? reiteracaoDoEnvio(rotuloEnvio) : undefined;
++                            const assinadoPor = reiteracaoEnvio?.assinadoPor;
+ 
+                             return (
+                               <div
+@@ -592,9 +603,19 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                                 <div className="flex items-start gap-3">
+                                   <ArrowUpRight className="w-4 h-4 text-sky-600 mt-1 shrink-0" />
+                                   <div className="flex-1 min-w-0">
++                                    {rotuloEnvio && (
++                                      <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 mb-0.5">
++                                        {rotuloEnvio}
++                                      </div>
++                                    )}
+                                     <div className="text-sm font-semibold text-slate-800 break-words">
+                                       {numeroDoc}
+                                     </div>
++                                    {assinadoPor && (
++                                      <div className="text-[11px] text-slate-500">
++                                        Assinado por {LABEL_ASSINATURA_DESTINO[assinadoPor]}
++                                      </div>
++                                    )}
+                                   </div>
+                                 </div>
+ 
+@@ -694,6 +715,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                                   <Input
+                                     type="date"
+                                     value={item.dataRecebimento}
++                                    max={dataCivilAtual()}
+                                     onChange={(e) => setRecebidosEdit((prev) => prev.map((r, i) => i === idx ? { ...r, dataRecebimento: e.target.value } : r))}
+                                     onClick={abrirPickerNativo}
+                                     onFocus={abrirPickerNativo}
+@@ -772,7 +794,6 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                         className="h-7 px-2 text-[11px]"
+                         onClick={() => {
+                           setEditandoPrazosDU(false);
+-                          setPrazoInternoEdit(processo.prazo || "");
+                           setPrazoFatalEdit(processo.prazoFatal || "");
+                           setPrazoRespostaEdit(processo.pedidoSubsidios?.prazoResposta || "");
+                         }}
+@@ -798,7 +819,8 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                   <div className="grid grid-cols-1 gap-3">
+                     <div className="space-y-1.5">
+                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Interno</label>
+-                      <Input type="date" value={prazoInternoEdit} onChange={(e) => setPrazoInternoEdit(e.target.value)} />
++                      <Input type="date" value={calcularPrazoInternoDU(prazoFatalEdit, processo.dataEntrada)} disabled className="disabled:opacity-100 disabled:cursor-not-allowed bg-muted" />
++                      <p className="text-[11px] text-slate-500">Calculado a partir do prazo fatal.</p>
+                     </div>
+                     <div className="space-y-1.5">
+                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Fatal</label>
+@@ -807,6 +829,9 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
+                     <div className="space-y-1.5">
+                       <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Prazo Subsídios</label>
+                       <Input type="date" value={prazoRespostaEdit} onChange={(e) => setPrazoRespostaEdit(e.target.value)} />
++                      {avisoPrazoAposFatal(prazoRespostaEdit, prazoFatalEdit) && (
++                        <p className="text-[11px] font-semibold text-amber-700">{avisoPrazoAposFatal(prazoRespostaEdit, prazoFatalEdit)}</p>
++                      )}
+                     </div>
+                   </div>
+                 </div>
+diff --git a/src/components/IAChatBox.tsx b/src/components/IAChatBox.tsx
+deleted file mode 100644
+index f777104..0000000
+--- a/src/components/IAChatBox.tsx
++++ /dev/null
+@@ -1,223 +0,0 @@
+-import { useState, useRef, useEffect } from "react";
+-import { Sparkles, Send, ChevronDown } from "lucide-react";
+-import { getAuth } from "firebase/auth";
+-import type { Processo } from "@/types/processo";
+-import { statusPrazo } from "@/lib/prazo";
+-
+-interface Props {
+-  processos: Processo[];
+-}
+-
+-function buildContext(processos: Processo[]): string {
+-  const ativos = processos.filter((p) => p.status !== "concluido");
+-  const du = ativos.filter(
+-    (p) => (p.setor || p.tipo || "").toString().toUpperCase() === "DU",
+-  );
+-  const pa = ativos.filter(
+-    (p) => (p.setor || p.tipo || "").toString().toUpperCase() === "PA",
+-  );
+-  const vencidos = du.filter(
+-    (p) =>
+-      statusPrazo(p.prazoFatal) === "overdue" ||
+-      statusPrazo(p.pedidoSubsidios?.prazoResposta) === "overdue",
+-  ).length;
+-  const hoje = du.filter((p) => {
+-    const sf = statusPrazo(p.prazoFatal);
+-    const sr = statusPrazo(p.pedidoSubsidios?.prazoResposta);
+-    if (sf === "overdue" || sr === "overdue") return false;
+-    return sf === "today" || sr === "today";
+-  }).length;
+-  const semana = du.filter((p) => {
+-    const sf = statusPrazo(p.prazoFatal);
+-    const sr = statusPrazo(p.pedidoSubsidios?.prazoResposta);
+-    if (sf === "overdue" || sr === "overdue") return false;
+-    return sf === "today" || sf === "soon" || sr === "today" || sr === "soon";
+-  }).length;
+-
+-  const dataHoje = new Date().toLocaleDateString("pt-BR", {
+-    weekday: "long",
+-    year: "numeric",
+-    month: "long",
+-    day: "numeric",
+-  });
+-
+-  return [
+-    `Sistema: AssJur Flow — Assessoria Jurídica da 12ª Região Militar`,
+-    `Data: ${dataHoje}`,
+-    ``,
+-    `=== Situação Atual dos Processos ===`,
+-    `Processos DU ativos: ${du.length}`,
+-    `Processos PA ativos: ${pa.length}`,
+-    `Total de processos ativos: ${ativos.length}`,
+-    `Total geral (incluindo finalizados): ${processos.length}`,
+-    ``,
+-    `=== Controle de Prazos (DU) ===`,
+-    `Com prazo vencido: ${vencidos}`,
+-    `Vencendo hoje: ${hoje}`,
+-    `Vencendo nos próximos 7 dias: ${semana}`,
+-  ].join("\n");
+-}
+-
+-export function IAChatBox({ processos }: Props) {
+-  const [expanded, setExpanded] = useState(false);
+-  const [input, setInput] = useState("");
+-  const [loading, setLoading] = useState(false);
+-  const [response, setResponse] = useState<string | null>(null);
+-  const [error, setError] = useState<string | null>(null);
+-  const [perguntaFeita, setPerguntaFeita] = useState<string | null>(null);
+-  const inputRef = useRef<HTMLInputElement>(null);
+-
+-  useEffect(() => {
+-    if (expanded) {
+-      setTimeout(() => inputRef.current?.focus(), 150);
+-    }
+-  }, [expanded]);
+-
+-  async function handleSubmit() {
+-    const pergunta = input.trim();
+-    if (!pergunta || loading) return;
+-
+-    setLoading(true);
+-    setError(null);
+-    setResponse(null);
+-    setPerguntaFeita(pergunta);
+-    setInput("");
+-
+-    try {
+-      const user = getAuth().currentUser;
+-      if (!user) throw new Error("Usuário não autenticado.");
+-
+-      const token = await user.getIdToken();
+-      const res = await fetch("/api/geminiChat", {
+-        method: "POST",
+-        headers: {
+-          "Content-Type": "application/json",
+-          Authorization: `Bearer ${token}`,
+-        },
+-        body: JSON.stringify({
+-          message: pergunta,
+-          context: buildContext(processos),
+-        }),
+-      });
+-
+-      const text = await res.text();
+-      if (!text) throw new Error(`Servidor não respondeu (HTTP ${res.status}). Tente novamente.`);
+-
+-      let data: Record<string, unknown>;
+-      try {
+-        data = JSON.parse(text);
+-      } catch {
+-        throw new Error(`Resposta inválida do servidor (HTTP ${res.status}).`);
+-      }
+-
+-      if (!res.ok) throw new Error((data.message as string) || "Erro ao consultar IA.");
+-      setResponse(data.reply as string);
+-    } catch (err) {
+-      setError(err instanceof Error ? err.message : "Erro desconhecido.");
+-    } finally {
+-      setLoading(false);
+-    }
+-  }
+-
+-  return (
+-    <div className="rounded-2xl border border-border bg-card shadow-card overflow-hidden transition-all">
+-      {/* Cabeçalho / Trigger */}
+-      <button
+-        onClick={() => setExpanded((prev) => !prev)}
+-        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/40 transition-colors text-left"
+-        aria-expanded={expanded}
+-      >
+-        <span className="inline-flex h-7 w-7 rounded-lg items-center justify-center bg-[oklch(0.6_0.18_280_/_0.15)] shrink-0">
+-          <Sparkles className="h-3.5 w-3.5 text-[oklch(0.55_0.22_280)]" />
+-        </span>
+-        <span className="flex-1 text-sm font-medium text-muted-foreground">
+-          {expanded
+-            ? "Assistente IA AssJur"
+-            : "Pergunte ao Assistente IA sobre os processos…"}
+-        </span>
+-        <ChevronDown
+-          className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+-        />
+-      </button>
+-
+-      {/* Conteúdo expandido */}
+-      {expanded && (
+-        <div className="border-t border-border p-4 space-y-3">
+-          {/* Input */}
+-          <div className="flex gap-2">
+-            <input
+-              ref={inputRef}
+-              className="flex-1 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-sm placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-[oklch(0.55_0.22_280)]/40 focus:border-[oklch(0.55_0.22_280)]/50 transition-all"
+-              placeholder="Ex: Quantos DU estão com prazo vencido? Quais processos são urgentes?"
+-              value={input}
+-              onChange={(e) => setInput(e.target.value)}
+-              onKeyDown={(e) => {
+-                if (e.key === "Enter" && !e.shiftKey) {
+-                  e.preventDefault();
+-                  handleSubmit();
+-                }
+-              }}
+-              disabled={loading}
+-              maxLength={500}
+-            />
+-            <button
+-              onClick={handleSubmit}
+-              disabled={!input.trim() || loading}
+-              className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-[oklch(0.55_0.22_280)] text-white disabled:opacity-40 hover:bg-[oklch(0.48_0.22_280)] transition-colors shrink-0"
+-              aria-label="Enviar pergunta"
+-            >
+-              <Send className="h-4 w-4" />
+-            </button>
+-          </div>
+-
+-          {/* Loading */}
+-          {loading && (
+-            <div className="flex items-center gap-2.5 text-sm text-muted-foreground py-1">
+-              <div className="flex gap-1 items-center">
+-                <span className="h-1.5 w-1.5 rounded-full bg-[oklch(0.55_0.22_280)] animate-bounce [animation-delay:0ms]" />
+-                <span className="h-1.5 w-1.5 rounded-full bg-[oklch(0.55_0.22_280)] animate-bounce [animation-delay:150ms]" />
+-                <span className="h-1.5 w-1.5 rounded-full bg-[oklch(0.55_0.22_280)] animate-bounce [animation-delay:300ms]" />
+-              </div>
+-              <span>Consultando IA…</span>
+-            </div>
+-          )}
+-
+-          {/* Erro */}
+-          {error && (
+-            <div className="rounded-xl bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive flex items-start gap-2">
+-              <span className="shrink-0">⚠️</span>
+-              <span>{error}</span>
+-            </div>
+-          )}
+-
+-          {/* Resposta */}
+-          {response && !loading && (
+-            <div className="rounded-xl bg-[oklch(0.6_0.18_280_/_0.07)] border border-[oklch(0.55_0.22_280)]/20 p-4 space-y-2">
+-              <div className="flex items-center gap-1.5">
+-                <Sparkles className="h-3 w-3 text-[oklch(0.55_0.22_280)]" />
+-                <span className="text-[10px] font-bold text-[oklch(0.5_0.22_280)] uppercase tracking-wider">
+-                  Resposta IA
+-                </span>
+-              </div>
+-              {perguntaFeita && (
+-                <p className="text-xs text-muted-foreground italic border-l-2 border-[oklch(0.55_0.22_280)]/30 pl-2">
+-                  {perguntaFeita}
+-                </p>
+-              )}
+-              <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed">
+-                {response}
+-              </p>
+-            </div>
+-          )}
+-
+-          {/* Aviso */}
+-          <p className="text-[10px] text-muted-foreground/50 leading-tight">
+-            ✦ Assistente com IA generativa — respostas podem conter imprecisões.
+-            Verifique informações críticas diretamente no sistema. Limite: 20
+-            perguntas por dia.
+-          </p>
+-        </div>
+-      )}
+-    </div>
+-  );
+-}
+diff --git a/src/components/MesaDU.tsx b/src/components/MesaDU.tsx
+index 6cea702..1c56981 100644
+--- a/src/components/MesaDU.tsx
++++ b/src/components/MesaDU.tsx
+@@ -18,6 +18,7 @@ import type { SiteSettings } from "@/types/siteSettings";
+ import { DEFAULT_DU_BOARD_COLUMNS } from "@/types/siteSettings";
+ import { diasRestantes, statusPrazo } from "@/lib/prazo";
+ import { toast } from "sonner";
++import { etapaFluxoDU } from "./modals/AcoesDUModalNovo/shared";
+ 
+ interface Props {
+   processos: Processo[];
+@@ -162,6 +163,27 @@ export function MesaDU({
+         return;
+       }
+ 
++      // V-fix F3 — O arraste só pode RETROCEDER o fluxo ("Fluxo retroagido
++      // manualmente"). Avançar (ex.: Mesa do Assessor → Aguardando
++      // Assinatura) pulava despacho, aprovação da Chefia e assinatura sem
++      // número de documento nem prazo; essas etapas só se cumprem pelo
++      // "Despachar / Encaminhar" do modal de Ações.
++      const etapaAtual = etapaFluxoDU(processoAtual?.pedidoSubsidios?.situacaoFluxo);
++      const etapaDestino = etapaFluxoDU(situacaoFluxo);
++      if (etapaDestino === etapaAtual) {
++        setActiveId(null);
++        setActiveProcesso(null);
++        return;
++      }
++      if (etapaDestino > etapaAtual) {
++        toast.error(
++          "O arraste só permite retroceder o processo no fluxo. Para avançar, use \"Despachar / Encaminhar\" no modal de Ações.",
++        );
++        setActiveId(null);
++        setActiveProcesso(null);
++        return;
++      }
++
+       if (onRedistribuir) {
+         Promise.resolve(
+           onRedistribuir(processoId, responsavelAnterior, { situacaoFluxo, mensagemHistorico }),
+diff --git a/src/components/modals/AcoesDUModalNovo.tsx b/src/components/modals/AcoesDUModalNovo.tsx
+index 429e34d..94cc12f 100644
+--- a/src/components/modals/AcoesDUModalNovo.tsx
++++ b/src/components/modals/AcoesDUModalNovo.tsx
+@@ -13,6 +13,10 @@ const sanitizar = (valor: unknown): unknown => {
+   if (valor === undefined) return null;
+   if (Array.isArray(valor)) return valor.map(sanitizar);
+   if (valor && typeof valor === "object" && !(valor instanceof Date)) {
++    // Só recursa em objetos simples: Timestamp/FieldValue (instâncias de
++    // classe) viravam mapas e corrompiam o snapshot usado pelo "Desfazer".
++    const proto = Object.getPrototypeOf(valor);
++    if (proto && proto !== Object.prototype) return valor;
+     const out: Record<string, unknown> = {};
+     for (const [k, v] of Object.entries(valor as Record<string, unknown>)) {
+       out[k] = sanitizar(v);
+@@ -30,10 +34,21 @@ import {
+   LABEL_ASSINATURA_DESTINO,
+   LABEL_SITUACAO,
+   SituacaoFluxoDU,
++  descricaoAssinatura,
++  avisoPrazoAposFatal,
+   formatarNumeroExterno,
+   normalizeSituacao,
++  rotuloDocumento,
+ } from "./AcoesDUModalNovo/shared";
+ import { formatarData } from "@/lib/prazo";
++import {
++  abrirReiteracao,
++  contarReiteracoes,
++  listaReiteracoes,
++  registrarEnvio,
++  reiteracaoPendente,
++  ultimoEnvioHistorico,
++} from "@/lib/reiteracoes";
+ 
+ // Data civil de hoje (fuso local), no formato YYYY-MM-DD. Evita o bug de
+ // fuso horário de `new Date().toISOString()` (que usa UTC e pode "recuar"
+@@ -112,6 +127,20 @@ export function AcoesDUModalNovo({
+   // ganhar um responsável, e o Kanban/modal passavam a mostrar status
+   // divergentes entre si (ver MesaDU.tsx).
+   const [temResponsavel, setTemResponsavel] = useState(true);
++  // Prazo fatal do processo (só leitura aqui): serve para avisar quando o
++  // prazo de resposta do pedido o ultrapassa.
++  const [prazoFatalProcesso, setPrazoFatalProcesso] = useState("");
++  // Só é possível registrar uma resposta recebida se houve um pedido de
++  // subsídios enviado (`solicitadoEm` é gravado ao entrar em
++  // AGUARDANDO_RESPOSTA); `dataSolicitacao` é o piso da data de recebimento.
++  const [temPedidoEnviado, setTemPedidoEnviado] = useState(false);
++  const [dataSolicitacao, setDataSolicitacao] = useState("");
++  // Reiteração em curso (aberta, ainda sem documento assinado) e último envio
++  // — alimentam o cabeçalho da Chefia/SPED e as mensagens de assinatura.
++  const [reiteracaoEmCurso, setReiteracaoEmCurso] = useState<{
++    ordem: number;
++    ultimoEnvio: { numero: string; prazo?: string } | null;
++  } | null>(null);
+   // V-fix F9 — Confirmação + motivo exigidos para encerrar manualmente.
+   const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
+   const [motivoFinalizacaoManual, setMotivoFinalizacaoManual] = useState("");
+@@ -148,6 +177,21 @@ export function AcoesDUModalNovo({
+         data?.finalizado === true || statusNorm === "concluido" || statusNorm === "concluído",
+       );
+       setTemResponsavel(Boolean(String(data?.responsavel || "").trim()));
++      setPrazoFatalProcesso(
++        String(data?.prazoFatalDU || data?.prazoFatal || data?.finalPrazo || "").slice(0, 10),
++      );
++      const solicitadoEm = String(pedido?.solicitadoEm || "").trim();
++      setTemPedidoEnviado(solicitadoEm.length > 0);
++      const pendente = reiteracaoPendente(pedido);
++      setReiteracaoEmCurso(
++        pendente ? { ordem: pendente.ordem, ultimoEnvio: ultimoEnvioHistorico(pedido) } : null,
++      );
++      const dSolicitado = solicitadoEm ? new Date(solicitadoEm) : null;
++      setDataSolicitacao(
++        dSolicitado && !Number.isNaN(dSolicitado.getTime())
++          ? `${dSolicitado.getFullYear()}-${String(dSolicitado.getMonth() + 1).padStart(2, "0")}-${String(dSolicitado.getDate()).padStart(2, "0")}`
++          : "",
++      );
+ 
+       setSituacaoFluxo(normalizeSituacao(pedido?.situacaoFluxo));
+       setAcaoPrincipal((pedido?.acaoPrincipal as AcaoPrincipal) || "DILIGENCIA");
+@@ -188,8 +232,19 @@ export function AcoesDUModalNovo({
+       // escrevê-lo/zerá-lo. Em processos antigos ele ficava com um valor
+       // "fantasma" que sobrepunha o campo já corretamente limpo em
+       // pedidoSubsidios. Por isso o top-level agora só serve de fallback.
++      //
++      // Na Mesa do Assessor e na Chefia o documento ainda NÃO existe: quem
++      // define o número é a Chefia ao assinar (ou o SPED, para CHEM/Cmt). Os
++      // números gravados nesses estados são resquícios de uma rodada anterior
++      // (ex.: o DIEx do pedido de subsídios em processos antigos) e apareciam
++      // pré-preenchidos. Ficam disponíveis só no banner de reiteração.
++      const situacaoCarregada = normalizeSituacao(pedido?.situacaoFluxo);
++      const documentoAindaNaoGerado =
++        situacaoCarregada === "MESA_ASSESSOR" || situacaoCarregada === "CHEFIA_DILIGENCIA";
+       setNumeroDocumentoDU(
+-        (pedido?.numeroDocumentoDU || pedido?.numeroSaida || data?.numeroDocumentoDU || "").toString(),
++        documentoAindaNaoGerado
++          ? ""
++          : (pedido?.numeroDocumentoDU || pedido?.numeroSaida || data?.numeroDocumentoDU || "").toString(),
+       );
+ 
+       // ---------------------------------------------------------------
+@@ -227,10 +282,10 @@ export function AcoesDUModalNovo({
+       setIncluiOficioExterno(incluiOficio);
+       // V4.11 — Mesmo caso do numeroDocumentoDU acima: pedidoSubsidios primeiro.
+       setNumeroDiexExterno(
+-        (pedido?.numeroDiexExterno || data?.numeroDiexExterno || "").toString(),
++        documentoAindaNaoGerado ? "" : (pedido?.numeroDiexExterno || data?.numeroDiexExterno || "").toString(),
+       );
+       setNumeroOficioExterno(
+-        (pedido?.numeroOficioExterno || data?.numeroOficioExterno || "").toString(),
++        documentoAindaNaoGerado ? "" : (pedido?.numeroOficioExterno || data?.numeroOficioExterno || "").toString(),
+       );
+ 
+       // V2.8 — Snapshot do despacho anterior para o banner de Reiteração.
+@@ -280,6 +335,10 @@ export function AcoesDUModalNovo({
+     setPrazoAnterior("");
+     setProcessoConcluido(false);
+     setTemResponsavel(true);
++    setPrazoFatalProcesso("");
++    setTemPedidoEnviado(false);
++    setDataSolicitacao("");
++    setReiteracaoEmCurso(null);
+     setTardioAberto(false);
+     setNumeroRecebidoTardio("");
+     setDataRecebidoTardio("");
+@@ -358,39 +417,45 @@ export function AcoesDUModalNovo({
+         extras?.descricaoOverride
+         || `Fluxo DU atualizado para ${LABEL_SITUACAO[proximaSituacao]}.`;
+ 
+-      // V2.5 — Histórico imutável de DIEx/Ofícios. Cada novo envio é gravado
+-      // como objeto { numero, dataEnvio, prazo } para permitir exibir a data
+-      // exata de envio. Entradas legadas (string) são preservadas como estão.
+-      type HistoricoItem =
+-        | string
+-        | { numero: string; dataEnvio: string; prazo?: string };
+-      const historicoExistente: HistoricoItem[] = Array.isArray(pedidoAtual?.numeroDiexHistorico)
+-        ? (pedidoAtual.numeroDiexHistorico as HistoricoItem[])
+-        : [];
+-      // V2.4 — Acumula no histórico todos os números gerados nesta transição:
+-      // o genérico (DIEx Simplificado/legado) + DIEx externo + Ofício externo.
+-      const novosNumeros = [
+-        numeroDocEfetivo,
+-        numeroDiexExternoEfetivo,
+-        numeroOficioExternoEfetivo,
+-      ].filter((s) => s && s.trim().length > 0);
+-      // Dedup por nº já presente no histórico (string ou objeto.numero).
+-      const numerosExistentes = new Set(
+-        historicoExistente.map((item) =>
+-          typeof item === "string" ? item : item?.numero,
+-        ).filter(Boolean),
+-      );
+-      const novosItens: HistoricoItem[] = novosNumeros
+-        .filter((n) => !numerosExistentes.has(n))
+-        .map((n) => ({
+-          numero: n,
+-          dataEnvio: agoraISO,
+-          prazo: prazoEfetivo || undefined,
+-        }));
+-      const numeroDiexHistorico: HistoricoItem[] =
+-        novosItens.length > 0
+-          ? [...historicoExistente, ...novosItens]
+-          : historicoExistente;
++      // V2.5 — Histórico imutável de DIEx/Ofícios, agora com uma linha por
++      // documento enviado (DIEx + Ofício juntos numa linha só), etiquetada
++      // ("Pedido original", "1ª reiteração"…) e vinculada à reiteração
++      // correspondente em `reiteracoesLista`. Entradas legadas (string) são
++      // preservadas como estão.
++      let pedidoBase: Record<string, unknown> = pedidoAtual;
++      if ((extras?.reiteracoesIncrement ?? 0) > 0) {
++        const aberta = abrirReiteracao(pedidoAtual, agoraISO);
++        pedidoBase = { ...pedidoAtual, reiteracoesLista: aberta.lista, reiteracoes: aberta.total };
++      }
++      // Para CHEM/Cmt, `numeroDocEfetivo` já é o rótulo combinado dos externos
++      // ("DIEx nº X e Ofício nº Y"); quando a transição zera esses campos, os
++      // números continuam no formulário.
++      const externoNoFormulario = destinoEfetivo !== "chefe";
++      const diexEnvio = externoNoFormulario && incluiDiexExterno ? numeroDiexExterno.trim() : "";
++      const oficioEnvio = externoNoFormulario && incluiOficioExterno ? numeroOficioExterno.trim() : "";
++      const numeroEnvio =
++        numeroDocEfetivo
++        || formatarNumeroExterno({
++          incluiDiexExterno: incluiDiexEfetivo,
++          numeroDiexExterno: numeroDiexExternoEfetivo,
++          incluiOficioExterno: incluiOficioEfetivo,
++          numeroOficioExterno: numeroOficioExternoEfetivo,
++        });
++      const envioRegistrado = numeroEnvio
++        ? registrarEnvio(pedidoBase, {
++            numero: numeroEnvio,
++            diex: diexEnvio,
++            oficio: oficioEnvio,
++            assinadoPor: destinoEfetivo,
++            dataEnvio: agoraISO,
++            prazo: possuiPrazoEfetivo ? prazoEfetivo : "",
++            acao: acaoEfetiva,
++          })
++        : null;
++      const numeroDiexHistorico = envioRegistrado
++        ? envioRegistrado.historico
++        : (Array.isArray(pedidoBase?.numeroDiexHistorico) ? (pedidoBase.numeroDiexHistorico as unknown[]) : []);
++      const reiteracoesLista = envioRegistrado ? envioRegistrado.lista : listaReiteracoes(pedidoBase);
+ 
+       // V3.12 — Histórico de recebidos: a tela de Detalhes (DetalhesModalDU)
+       // e a Resposta Tardia já leem/gravam em `historicoRecebidos`, e assim
+@@ -418,9 +483,9 @@ export function AcoesDUModalNovo({
+             ]
+           : historicoRecebidosExistente;
+ 
+-      // V2.3 — Contador de reiterações preservado entre transições.
+-      const reiteracoesAtual = Number(pedidoAtual?.reiteracoes) || 0;
+-      const reiteracoesEfetivo = reiteracoesAtual + (extras?.reiteracoesIncrement ?? 0);
++      // O total de reiterações é o tamanho da lista (ou o contador legado,
++      // se for maior — processos anteriores à lista).
++      const reiteracoesEfetivo = contarReiteracoes({ ...pedidoBase, reiteracoesLista });
+ 
+       // V2.23 — Sanitização defensiva: o Firestore rejeita writes com
+       // `undefined` ("Unsupported field value: undefined"). Convertemos
+@@ -448,6 +513,7 @@ export function AcoesDUModalNovo({
+         numeroDiexExterno: numeroDiexExternoEfetivo,
+         numeroOficioExterno: numeroOficioExternoEfetivo,
+         reiteracoes: reiteracoesEfetivo,
++        reiteracoesLista,
+         situacaoFluxo: proximaSituacao,
+         solicitadoEm:
+           proximaSituacao === "AGUARDANDO_RESPOSTA"
+@@ -481,18 +547,22 @@ export function AcoesDUModalNovo({
+         },
+       };
+ 
+-      // V3.3 — Sincroniza o prazo fatal na raiz do documento para que o
+-      // Kanban e o Calendário reflitam o prazo efetivo do fluxo. Mantém
+-      // `finalPrazo` por compatibilidade com cards/relatórios legados.
+-      if (prazoEfetivo && possuiPrazoEfetivo) {
+-        payloadUpdate.prazoFatalDU = prazoEfetivo;
+-        payloadUpdate.prazoFatal = prazoEfetivo;
+-        payloadUpdate.finalPrazo = prazoEfetivo;
+-      }
+-
++      // O prazo de resposta do pedido de subsídios vive só em
++      // `pedidoSubsidios` (dataPrazo/prazoResposta). O prazo fatal do
++      // processo é definido no cadastro/reabertura e não pode ser
++      // sobrescrito por um despacho — antes, cada despacho/reiteração
++      // copiava o prazo de resposta para prazoFatal/prazoFatalDU/finalPrazo.
+       await updateDoc(processoRef, sanitizar(payloadUpdate) as Record<string, unknown>);
+       await registrarHistorico(descricao);
+ 
++      const avisoFatal = possuiPrazoEfetivo
++        ? avisoPrazoAposFatal(
++            prazoEfetivo,
++            String(dataAtual?.prazoFatalDU || dataAtual?.prazoFatal || dataAtual?.finalPrazo || ""),
++          )
++        : null;
++      if (avisoFatal) toast.warning(avisoFatal);
++
+       setSituacaoFluxo(proximaSituacao);
+       if (extras?.acaoPrincipal !== undefined) setAcaoPrincipal(extras.acaoPrincipal);
+       if (extras?.assinaturaDestino !== undefined) setAssinaturaDestino(extras.assinaturaDestino);
+@@ -527,41 +597,33 @@ export function AcoesDUModalNovo({
+ 
+       // --- LÓGICA DE CAPTURA DE HISTÓRICO ---
+       const numeroDocEfetivo = numeroDocumentoDU.trim();
+-      const numeroDiexExternoEfetivo = numeroDiexExterno.trim();
+-      const numeroOficioExternoEfetivo = numeroOficioExterno.trim();
+-
+-      const historicoExistente = Array.isArray(pedidoAtual?.numeroDiexHistorico)
+-        ? (pedidoAtual.numeroDiexHistorico as Array<unknown>)
+-        : [];
+-
+-      const novosNumeros = [
+-        numeroDocEfetivo,
+-        numeroDiexExternoEfetivo,
+-        numeroOficioExternoEfetivo,
+-      ].filter((s) => s && s.trim().length > 0);
+-
+-      const numerosExistentes = new Set(
+-        historicoExistente
+-          .map((item: unknown) =>
+-            typeof item === "string"
+-              ? item
+-              : (item as { numero?: string })?.numero,
+-          )
+-          .filter(Boolean),
+-      );
+-
+-      const novosItens = novosNumeros
+-        .filter((n) => !numerosExistentes.has(n))
+-        .map((n) => ({
+-          numero: n,
+-          dataEnvio: agoraISO,
+-          prazo: dataPrazo.trim() || null,
+-        }));
+-
+-      const numeroDiexHistorico =
+-        novosItens.length > 0
+-          ? [...historicoExistente, ...novosItens]
+-          : historicoExistente;
++      const numeroDiexExternoEfetivo = incluiDiexExterno ? numeroDiexExterno.trim() : "";
++      const numeroOficioExternoEfetivo = incluiOficioExterno ? numeroOficioExterno.trim() : "";
++
++      // Uma única linha por documento (DIEx + Ofício juntos), etiquetada e
++      // vinculada à reiteração em curso, se houver (ver lib/reiteracoes).
++      const rotuloDocFinal = numeroDocEfetivo
++        || formatarNumeroExterno({
++          incluiDiexExterno,
++          numeroDiexExterno: numeroDiexExternoEfetivo,
++          incluiOficioExterno,
++          numeroOficioExterno: numeroOficioExternoEfetivo,
++        });
++      const envioFinal = rotuloDocFinal
++        ? registrarEnvio(pedidoAtual, {
++            numero: rotuloDocFinal,
++            diex: numeroDiexExternoEfetivo,
++            oficio: numeroOficioExternoEfetivo,
++            assinadoPor: assinaturaDestino,
++            dataEnvio: agoraISO,
++            prazo: dataPrazo.trim(),
++            acao: acaoPrincipal,
++          })
++        : null;
++      const numeroDiexHistorico = envioFinal
++        ? envioFinal.historico
++        : (Array.isArray(pedidoAtual?.numeroDiexHistorico) ? (pedidoAtual.numeroDiexHistorico as unknown[]) : []);
++      const reiteracoesLista = envioFinal ? envioFinal.lista : listaReiteracoes(pedidoAtual);
+ 
+       // V-fix F6 — O nº do documento desta rodada final é o "documento
+       // final" do processo: grava em `numeroDocFinal`, sem sobrescrever
+@@ -569,15 +631,9 @@ export function AcoesDUModalNovo({
+       // o nº do PEDIDO de subsídios original e que o CadastroDU lê em
+       // "Nº envio/saída" (ver preencherParaEdicao em CadastroDU.tsx).
+       const numeroDocFinalEfetivo =
+-        numeroDocEfetivo
+-        || numeroDiexExternoEfetivo
+-        || numeroOficioExternoEfetivo
++        rotuloDocFinal
+         || (pedidoAtual.numeroDocFinal as string)
+         || "";
+-
+-      const rotuloDocFinal = [numeroDocEfetivo, numeroDiexExternoEfetivo, numeroOficioExternoEfetivo]
+-        .filter((s) => s && s.trim().length > 0)
+-        .join(" / ");
+       const descricao = [
+         "Processo finalizado no fluxo DU.",
+         rotuloDocFinal ? `Documento final: ${rotuloDocFinal}.` : "",
+@@ -587,7 +643,8 @@ export function AcoesDUModalNovo({
+       const patchPedidoSubsidios = {
+         ...pedidoAtual,
+         situacaoFluxo: "FINALIZADO",
+-        numeroDiexHistorico: numeroDiexHistorico ?? [],
++        numeroDiexHistorico,
++        reiteracoesLista,
+         numeroDocFinal: numeroDocFinalEfetivo || null,
+       };
+ 
+@@ -621,11 +678,16 @@ export function AcoesDUModalNovo({
+ 
+   // Processo finalizado: `situacaoFluxo` cai no fallback "MESA_ASSESSOR" (ver
+   // normalizeSituacao em shared.ts), o que exibiria "Mesa do Assessor" de
+-  // forma enganosa aqui — sobrepõe com "Finalizado" quando é o caso.
+-  const cabecalhoSituacao = useMemo(
+-    () => (processoConcluido ? "Finalizado" : LABEL_SITUACAO[situacaoFluxo]),
+-    [situacaoFluxo, processoConcluido],
+-  );
++  // forma enganosa aqui — sobrepõe com "Finalizado" quando é o caso. Sem
++  // assessor, o Kanban coloca o card em "Aguardando Distribuição" (exceto nas
++  // colunas de Assinatura/Resposta), então o cabeçalho segue a mesma regra.
++  const cabecalhoSituacao = useMemo(() => {
++    if (processoConcluido) return "Finalizado";
++    if (!temResponsavel && (situacaoFluxo === "MESA_ASSESSOR" || situacaoFluxo === "CHEFIA_DILIGENCIA")) {
++      return "Aguardando Distribuição";
++    }
++    return LABEL_SITUACAO[situacaoFluxo];
++  }, [situacaoFluxo, processoConcluido, temResponsavel]);
+ 
+   // ---------------- V2.7 — Handler Universal "Despachar / Encaminhar" ----------------
+   // Roteia a transição com base em (situacaoFluxo, papel, signatário). Mantém
+@@ -690,7 +752,12 @@ export function AcoesDUModalNovo({
+               dataPrazo: dataPrazo.trim(),
+               assinaturaDestino: "chefe",
+               acaoPrincipal: "DILIGENCIA",
+-              descricaoOverride: `DIEx ${numero} assinado pelo Chefe da AssJur. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
++              descricaoOverride: descricaoAssinatura({
++                numero: rotuloDocumento("DIEx", numero),
++                autoridade: "Chefe da AssJur",
++                ordemReiteracao: reiteracaoEmCurso?.ordem,
++                prazoISO: dataPrazo,
++              }),
+             });
+           } else {
+             void finalizarProcesso();
+@@ -731,6 +798,12 @@ export function AcoesDUModalNovo({
+           return;
+         }
+         const rotuloAutoridade = LABEL_ASSINATURA_DESTINO[assinaturaDestino];
++        // Resposta Definitiva não espera retorno: assinada no SPED, o processo
++        // é finalizado — o mesmo que já ocorre quando o Chefe da AssJur assina.
++        if (acaoPrincipal === "DEFESA") {
++          void finalizarProcesso();
++          return;
++        }
+         if (possuiPrazoDU) {
+           if (!dataPrazo.trim()) {
+             toast.error("Defina o prazo para resposta.");
+@@ -742,7 +815,12 @@ export function AcoesDUModalNovo({
+             possuiPrazoDU: true,
+             dataPrazo: dataPrazo.trim(),
+             assinaturaDestino,
+-            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Prazo iniciado até ${formatarData(dataPrazo.trim())}.`,
++            descricaoOverride: descricaoAssinatura({
++              numero,
++              autoridade: rotuloAutoridade,
++              ordemReiteracao: reiteracaoEmCurso?.ordem,
++              prazoISO: dataPrazo,
++            }),
+           });
+         } else {
+           // V4.12 — Assinatura externa (CHEM/Cmt) sem prazo: fecha a rodada e
+@@ -756,7 +834,11 @@ export function AcoesDUModalNovo({
+             numeroOficioExterno: "",
+             possuiPrazoDU: false,
+             assinaturaDestino,
+-            descricaoOverride: `Documento ${numero} assinado por ${rotuloAutoridade}. Sem prazo.`,
++            descricaoOverride: descricaoAssinatura({
++              numero,
++              autoridade: rotuloAutoridade,
++              ordemReiteracao: reiteracaoEmCurso?.ordem,
++            }),
+           });
+         }
+         return;
+@@ -871,10 +953,11 @@ export function AcoesDUModalNovo({
+     }
+   };
+ 
+-  // V3.6 — Registra uma resposta que chegou depois do Robô Vigia já ter
+-  // devolvido o processo à mesa do assessor (2 dias de tolerância vencidos).
++  // Registra uma resposta recebida fora do fluxo ativo (o Robô Vigia já
++  // devolveu o processo à mesa do assessor, ou o processo já foi concluído).
+   // Só adiciona o documento à lista de Recebidos e ao histórico — não mexe
+-  // no fluxo, que já está em MESA_ASSESSOR.
++  // no fluxo. Exige um pedido de subsídios enviado, data de recebimento não
++  // futura e não anterior ao envio do pedido, e grava o ponto de desfazer.
+   const handleRegistrarRespostaTardia = async () => {
+     const numero = numeroRecebidoTardio.trim();
+     if (!numero) {
+@@ -883,12 +966,26 @@ export function AcoesDUModalNovo({
+     }
+     if (!processoId || !user) return;
+ 
++    const dataRecebimento = (dataRecebidoTardio || dataCivilAtual()).trim();
++    if (dataRecebimento > dataCivilAtual()) {
++      toast.error("A data de recebimento não pode estar no futuro.");
++      return;
++    }
++    if (dataSolicitacao && dataRecebimento < dataSolicitacao) {
++      toast.error(`A data de recebimento não pode ser anterior ao envio do pedido (${formatarData(dataSolicitacao)}).`);
++      return;
++    }
++
+     setSalvandoTardio(true);
+     try {
+       const processoRef = doc(db, "processos", processoId);
+       const snap = await getDoc(processoRef);
+       const dataAtual = (snap.exists() ? snap.data() : {}) as Record<string, unknown>;
+       const pedidoAtual = (dataAtual?.pedidoSubsidios as Record<string, unknown>) || {};
++      if (!String(pedidoAtual?.solicitadoEm || "").trim()) {
++        toast.error("Não há pedido de subsídios enviado neste processo para registrar uma resposta.");
++        return;
++      }
+       const historicoRecebidosAtual = Array.isArray(pedidoAtual?.historicoRecebidos)
+         ? (pedidoAtual.historicoRecebidos as Array<{ numero?: string; dataRecebimento?: string }>)
+         : [];
+@@ -898,16 +995,18 @@ export function AcoesDUModalNovo({
+       );
+       if (jaExiste) {
+         toast.error(`O documento "${numero}" já está registrado como recebido.`);
+-        setSalvandoTardio(false);
+         return;
+       }
+ 
+-      const dataRecebimento = (dataRecebidoTardio || dataCivilAtual()).trim();
+       const novoHistoricoRecebidos = [
+         ...historicoRecebidosAtual,
+         { numero, dataRecebimento },
+       ];
+-      const descricao = `Resposta tardia (fora do prazo) registrada manualmente: ${numero} (recebido em ${formatarData(dataRecebimento)}).`;
++      const descricao = `Resposta recebida registrada manualmente: ${numero} (recebido em ${formatarData(dataRecebimento)}).`;
++
++      const agoraISO = new Date().toISOString();
++      const previousDoc = sanitizar({ ...dataAtual }) as Record<string, unknown>;
++      delete previousDoc.ultimaAcaoFluxo;
+ 
+       await updateDoc(processoRef, sanitizar({
+         "pedidoSubsidios.historicoRecebidos": novoHistoricoRecebidos,
+@@ -915,20 +1014,27 @@ export function AcoesDUModalNovo({
+         descricao,
+         atualizadoEm: Timestamp.now(),
+         atualizadoPorNome: autorMilitar,
++        ultimaAcaoFluxo: {
++          tipo: "DU",
++          criadoEm: agoraISO,
++          criadoPorNome: autorMilitar,
++          previousDoc,
++        },
+       }) as Record<string, unknown>);
+ 
+       await registrarHistorico(descricao);
+ 
+-      toast.success("Resposta tardia registrada com sucesso.");
++      toast.success("Resposta recebida registrada com sucesso.");
+       setNumeroRecebido(numero);
+       setNumeroRecebidoTardio("");
+       setDataRecebidoTardio("");
+       setTardioAberto(false);
+       if (onSuccess) onSuccess();
++      onOpenChange(false);
+     } catch (error) {
+-      console.error("Erro ao registrar resposta tardia:", error);
++      console.error("Erro ao registrar resposta recebida:", error);
+       registrarErro("AcoesDUModalNovo.handleRegistrarRespostaTardia", error, { processoId });
+-      toast.error("Não foi possível registrar a resposta tardia.");
++      toast.error("Não foi possível registrar a resposta recebida.");
+     } finally {
+       setSalvandoTardio(false);
+     }
+@@ -968,7 +1074,7 @@ export function AcoesDUModalNovo({
+               && (!incluiDiexExterno || numeroDiexExterno.trim().length > 0)
+               && (!incluiOficioExterno || numeroOficioExterno.trim().length > 0);
+         if (!externoOk) return true;
+-        if (possuiPrazoDU && !dataPrazo.trim()) return true;
++        if (acaoPrincipal !== "DEFESA" && possuiPrazoDU && !dataPrazo.trim()) return true;
+         return false;
+       }
+       case "AGUARDANDO_RESPOSTA":
+@@ -1008,6 +1114,9 @@ export function AcoesDUModalNovo({
+     if (situacaoFluxo === "AGUARDANDO_ASSINATURA") {
+       return (
+         <VigiliaSPED
++          reiteracao={reiteracaoEmCurso}
++          acaoPrincipal={acaoPrincipal}
++          prazoFatal={prazoFatalProcesso}
+           assinaturaDestino={assinaturaDestino}
+           numeroDocumentoDU={numeroDocumentoDU}
+           setNumeroDocumentoDU={setNumeroDocumentoDU}
+@@ -1043,6 +1152,7 @@ export function AcoesDUModalNovo({
+           </div>
+         )}
+         <FormularioDespacho
++          prazoFatal={prazoFatalProcesso}
+           acaoPrincipal={acaoPrincipal}
+         setAcaoPrincipal={setAcaoPrincipal}
+         assinaturaDestino={assinaturaDestino}
+@@ -1073,6 +1183,8 @@ export function AcoesDUModalNovo({
+       case "CHEFIA_DILIGENCIA":
+         return (
+           <MesaChefia
++            reiteracao={reiteracaoEmCurso}
++            prazoFatal={prazoFatalProcesso}
+             assinaturaDestino={assinaturaDestino}
+             acaoPrincipal={acaoPrincipal}
+             numeroDocumentoDU={numeroDocumentoDU}
+@@ -1183,13 +1295,13 @@ export function AcoesDUModalNovo({
+               </>
+             )}
+ 
+-            {/* V3.6 — Resgate de resposta tardia: o Robô Vigia já devolveu o
+-                 processo à mesa do assessor (2 dias de tolerância vencidos),
+-                 mas a resposta da Unidade chegou depois disso. Permite
+-                 registrar o recebimento sem precisar reabrir o fluxo — quem
+-                 decide se reabre é o assessor, em ação separada. Continua
+-                 disponível com o processo já finalizado (é o caso mais comum). */}
+-            {(situacaoFluxo === "MESA_ASSESSOR" || processoConcluido) && (
++            {/* Resgate de resposta recebida: o Robô Vigia já devolveu o processo
++                 à mesa do assessor (tolerância vencida) ou o processo já foi
++                 concluído, mas a resposta da Unidade chegou depois. Só existe
++                 quando há um pedido de subsídios enviado — num processo
++                 recém-cadastrado não há resposta a registrar. Não reabre o
++                 fluxo; quem decide isso é o assessor, em ação separada. */}
++            {(situacaoFluxo === "MESA_ASSESSOR" || processoConcluido) && temPedidoEnviado && (
+               <div className="rounded-xl border border-teal-300 bg-teal-50/60 p-3">
+                 {!tardioAberto ? (
+                   <button
+@@ -1206,8 +1318,8 @@ export function AcoesDUModalNovo({
+                 ) : (
+                   <div className="space-y-3">
+                     <p className="text-[11px] text-teal-900">
+-                      Use quando a resposta da Unidade chegar depois do processo já
+-                      ter voltado automaticamente para a sua mesa.
++                      Use quando a resposta da Unidade chegar com o processo já fora
++                      de "Aguardando Resposta" (devolvido à sua mesa ou concluído).
+                     </p>
+                     <div>
+                       <label className={DOC_LABEL_CLASS}>Número do Documento Recebido</label>
+@@ -1226,6 +1338,8 @@ export function AcoesDUModalNovo({
+                       <input
+                         type="date"
+                         value={dataRecebidoTardio}
++                        min={dataSolicitacao || undefined}
++                        max={dataCivilAtual()}
+                         onChange={(e) => setDataRecebidoTardio(e.target.value)}
+                         className={DOC_INPUT_CLASS}
+                       />
+diff --git a/src/components/modals/AcoesDUModalNovo/CabecalhoReiteracao.tsx b/src/components/modals/AcoesDUModalNovo/CabecalhoReiteracao.tsx
+new file mode 100644
+index 0000000..df828bb
+--- /dev/null
++++ b/src/components/modals/AcoesDUModalNovo/CabecalhoReiteracao.tsx
+@@ -0,0 +1,33 @@
++import { RefreshCw } from "lucide-react";
++import { dataCivilAtual, formatarData } from "@/lib/prazo";
++import { rotuloReiteracao } from "@/lib/reiteracoes";
++
++export interface ReiteracaoEmCurso {
++  ordem: number;
++  ultimoEnvio: { numero: string; prazo?: string } | null;
++}
++
++// Cabeçalho da Chefia/SPED quando a rodada em curso é uma reiteração: mostra
++// qual é e o que foi enviado antes. Os campos de número ficam vazios — o
++// documento desta reiteração é novo.
++export function CabecalhoReiteracao({ reiteracao }: { reiteracao?: ReiteracaoEmCurso | null }) {
++  if (!reiteracao) return null;
++  const { ordem, ultimoEnvio } = reiteracao;
++  const prazo = ultimoEnvio?.prazo?.slice(0, 10);
++  const vencido = Boolean(prazo && prazo < dataCivilAtual());
++
++  return (
++    <div className="flex items-start gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-[12px] text-indigo-900">
++      <RefreshCw className="w-4 h-4 mt-0.5 shrink-0" />
++      <p>
++        <strong className="capitalize">{rotuloReiteracao(ordem)}</strong>
++        {ultimoEnvio && (
++          <>
++            {" — "}último envio: <strong>{ultimoEnvio.numero}</strong>
++            {prazo && `, prazo ${vencido ? "vencido em" : "até"} ${formatarData(prazo)}`}
++          </>
++        )}
++      </p>
++    </div>
++  );
++}
+diff --git a/src/components/modals/AcoesDUModalNovo/CamposDocumento.tsx b/src/components/modals/AcoesDUModalNovo/CamposDocumento.tsx
+index 19ed981..b7d4ba4 100644
+--- a/src/components/modals/AcoesDUModalNovo/CamposDocumento.tsx
++++ b/src/components/modals/AcoesDUModalNovo/CamposDocumento.tsx
+@@ -137,7 +137,7 @@ export function CamposDocumento({
+             aria-label="Número do DIEx Externo"
+             value={numeroDiexExterno}
+             onChange={(e) => setNumeroDiexExterno(e.target.value)}
+-            placeholder="Ex: DIEx nº 123/2026"
++            placeholder="Ex: 123/2026"
+             className={DOC_INPUT_CLASS}
+           />
+         </div>
+@@ -151,7 +151,7 @@ export function CamposDocumento({
+             aria-label="Número do Ofício"
+             value={numeroOficioExterno}
+             onChange={(e) => setNumeroOficioExterno(e.target.value)}
+-            placeholder="Ex: Ofício nº 456/2026"
++            placeholder="Ex: 456/2026"
+             className={DOC_INPUT_CLASS}
+           />
+         </div>
+diff --git a/src/components/modals/AcoesDUModalNovo/FormularioDespacho.tsx b/src/components/modals/AcoesDUModalNovo/FormularioDespacho.tsx
+index 39b89db..623f4d3 100644
+--- a/src/components/modals/AcoesDUModalNovo/FormularioDespacho.tsx
++++ b/src/components/modals/AcoesDUModalNovo/FormularioDespacho.tsx
+@@ -8,6 +8,7 @@ import {
+   LABEL_ACAO,
+   LABEL_ASSINATURA_DESTINO,
+   avisoPrazoNaoUtil,
++  avisoPrazoAposFatal,
+   docContainerClass,
+   docRadioClass,
+ } from "./shared";
+@@ -15,6 +16,7 @@ import { CamposDocumento } from "./CamposDocumento";
+ import { formatarData } from "@/lib/prazo";
+ 
+ interface FormularioDespachoProps {
++  prazoFatal?: string;
+   acaoPrincipal: AcaoPrincipal;
+   setAcaoPrincipal: (v: AcaoPrincipal) => void;
+   assinaturaDestino: AssinaturaDestino;
+@@ -41,6 +43,7 @@ interface FormularioDespachoProps {
+ // V2.7 — Apenas campos de formulário. Ações primárias (Despachar) e secundárias
+ // (Finalizar) vivem no rodapé universal do orquestrador AcoesDUModalNovo.
+ export function FormularioDespacho({
++  prazoFatal,
+   acaoPrincipal,
+   setAcaoPrincipal,
+   assinaturaDestino,
+@@ -194,6 +197,9 @@ export function FormularioDespacho({
+             {avisoPrazoNaoUtil(dataPrazo) && (
+               <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+             )}
++            {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
++              <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
++            )}
+           </section>
+         )}
+       </article>
+diff --git a/src/components/modals/AcoesDUModalNovo/MesaChefia.tsx b/src/components/modals/AcoesDUModalNovo/MesaChefia.tsx
+index 6816582..825da57 100644
+--- a/src/components/modals/AcoesDUModalNovo/MesaChefia.tsx
++++ b/src/components/modals/AcoesDUModalNovo/MesaChefia.tsx
+@@ -8,12 +8,16 @@ import {
+   LABEL_ACAO,
+   LABEL_ASSINATURA_DESTINO,
+   avisoPrazoNaoUtil,
++  avisoPrazoAposFatal,
+   docContainerClass,
+   docRadioClass,
+ } from "./shared";
+ import { CamposDocumento } from "./CamposDocumento";
++import { CabecalhoReiteracao, type ReiteracaoEmCurso } from "./CabecalhoReiteracao";
+ 
+ interface MesaChefiaProps {
++  reiteracao?: ReiteracaoEmCurso | null;
++  prazoFatal?: string;
+   assinaturaDestino: AssinaturaDestino;
+   acaoPrincipal: AcaoPrincipal;
+   numeroDocumentoDU: string;
+@@ -36,6 +40,8 @@ interface MesaChefiaProps {
+ // Encaminhar" no rodapé do orquestrador roteia entre Assinar (chefe) e
+ // Aprovar/SPED (chem/cmt) com base no signatário selecionado.
+ export function MesaChefia({
++  reiteracao,
++  prazoFatal,
+   assinaturaDestino,
+   acaoPrincipal,
+   numeroDocumentoDU,
+@@ -67,6 +73,8 @@ export function MesaChefia({
+           </p>
+         </header>
+ 
++        <CabecalhoReiteracao reiteracao={reiteracao} />
++
+         {ehAssinaturaChefe ? (
+           <>
+             <CamposDocumento
+@@ -129,6 +137,9 @@ export function MesaChefia({
+                     {avisoPrazoNaoUtil(dataPrazo) && (
+                       <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+                     )}
++                    {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
++                      <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
++                    )}
+                   </section>
+                 )}
+               </>
+diff --git a/src/components/modals/AcoesDUModalNovo/VigiliaSPED.tsx b/src/components/modals/AcoesDUModalNovo/VigiliaSPED.tsx
+index 60c6db2..d23cef4 100644
+--- a/src/components/modals/AcoesDUModalNovo/VigiliaSPED.tsx
++++ b/src/components/modals/AcoesDUModalNovo/VigiliaSPED.tsx
+@@ -1,17 +1,23 @@
+ import { CalendarIcon } from "lucide-react";
+ import {
++  AcaoPrincipal,
+   AssinaturaDestino,
+   AVISO_PRAZO_NAO_UTIL_CLASS,
+   DOC_INPUT_CLASS,
+   DOC_LABEL_CLASS,
+   LABEL_ASSINATURA_DESTINO,
+   avisoPrazoNaoUtil,
++  avisoPrazoAposFatal,
+   docContainerClass,
+   docRadioClass,
+ } from "./shared";
+ import { CamposDocumento } from "./CamposDocumento";
++import { CabecalhoReiteracao, type ReiteracaoEmCurso } from "./CabecalhoReiteracao";
+ 
+ interface VigiliaSPEDProps {
++  reiteracao?: ReiteracaoEmCurso | null;
++  acaoPrincipal: AcaoPrincipal;
++  prazoFatal?: string;
+   assinaturaDestino: AssinaturaDestino;
+   numeroDocumentoDU: string;
+   setNumeroDocumentoDU: (v: string) => void;
+@@ -33,6 +39,9 @@ interface VigiliaSPEDProps {
+ // Encaminhar" no rodapé executa diretamente o registro (com prazo → AGUARDANDO
+ // _RESPOSTA, sem prazo → MESA_ASSESSOR), eliminando os 2 estágios anteriores.
+ export function VigiliaSPED({
++  reiteracao,
++  acaoPrincipal,
++  prazoFatal,
+   assinaturaDestino,
+   numeroDocumentoDU,
+   setNumeroDocumentoDU,
+@@ -61,6 +70,8 @@ export function VigiliaSPED({
+           </p>
+         </header>
+ 
++        <CabecalhoReiteracao reiteracao={reiteracao} />
++
+         <CamposDocumento
+           assinaturaDestino={assinaturaDestino}
+           numeroDocumentoDU={numeroDocumentoDU}
+@@ -75,6 +86,14 @@ export function VigiliaSPED({
+           setNumeroOficioExterno={setNumeroOficioExterno}
+         />
+ 
++        {acaoPrincipal === "DEFESA" ? (
++          <p className="text-[12px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md">
++            Resposta Definitiva: ao informar o número do documento assinado, o
++            processo é <strong>finalizado automaticamente</strong>, permanecendo no
++            histórico do assessor responsável.
++          </p>
++        ) : (
++          <>
+         <section>
+           <p className={DOC_LABEL_CLASS}>Existe Prazo para Resposta?</p>
+           <div className="grid grid-cols-2 gap-2">
+@@ -109,8 +128,13 @@ export function VigiliaSPED({
+             {avisoPrazoNaoUtil(dataPrazo) && (
+               <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoNaoUtil(dataPrazo)}</p>
+             )}
++            {avisoPrazoAposFatal(dataPrazo, prazoFatal) && (
++              <p className={AVISO_PRAZO_NAO_UTIL_CLASS}>{avisoPrazoAposFatal(dataPrazo, prazoFatal)}</p>
++            )}
+           </section>
+         )}
++          </>
++        )}
+       </article>
+     </div>
+   );
+diff --git a/src/components/modals/AcoesDUModalNovo/shared.ts b/src/components/modals/AcoesDUModalNovo/shared.ts
+index e2f12d1..259fd0b 100644
+--- a/src/components/modals/AcoesDUModalNovo/shared.ts
++++ b/src/components/modals/AcoesDUModalNovo/shared.ts
+@@ -3,7 +3,7 @@
+ // fluxo DU (V2.1). Mantém o arquivo principal magro e consistente.
+ // ---------------------------------------------------------------------------
+ 
+-import { ehDiaUtil } from "@/lib/prazo";
++import { ehDiaUtil, formatarData } from "@/lib/prazo";
+ 
+ // V-fix F20 — Aviso (não bloqueante) quando o prazo escolhido cai num fim de
+ // semana ou feriado nacional. Antes o sistema aceitava a data sem nenhum
+@@ -16,6 +16,16 @@ export const avisoPrazoNaoUtil = (dataISO: string): string | null => {
+   return "⚠️ Essa data cai num fim de semana ou feriado nacional.";
+ };
+ 
++// O prazo de resposta do pedido de subsídios não sobrescreve o prazo fatal
++// do processo; quando ele o ultrapassa, a resposta chegaria depois do limite
++// final — avisa (sem bloquear) para o assessor/Chefia decidirem.
++export const avisoPrazoAposFatal = (prazoResposta: string, prazoFatal?: string): string | null => {
++  const resposta = prazoResposta.trim().slice(0, 10);
++  const fatal = (prazoFatal || "").trim().slice(0, 10);
++  if (!resposta || !fatal || resposta <= fatal) return null;
++  return `⚠️ Este prazo ultrapassa o prazo fatal do processo (${formatarData(fatal)}).`;
++};
++
+ export type SituacaoFluxoDU =
+   | "MESA_ASSESSOR"
+   | "CHEFIA_DILIGENCIA"
+@@ -43,7 +53,7 @@ export const LABEL_ACAO: Record<AcaoPrincipal, string> = {
+ 
+ export const LABEL_SITUACAO: Record<SituacaoFluxoDU, string> = {
+   MESA_ASSESSOR: "Mesa do Assessor",
+-  CHEFIA_DILIGENCIA: "Na Chefia",
++  CHEFIA_DILIGENCIA: "Mesa do Chefe",
+   AGUARDANDO_ASSINATURA: "Aguardando Assinatura no SPED",
+   AGUARDANDO_RESPOSTA: "Aguardando Resposta",
+   FINALIZADO: "Finalizado",
+@@ -100,14 +110,55 @@ export const formatarNumeroExterno = (params: {
+ }): string => {
+   const partes: string[] = [];
+   if (params.incluiDiexExterno && params.numeroDiexExterno.trim()) {
+-    partes.push(`DIEx nº ${params.numeroDiexExterno.trim()}`);
++    partes.push(rotuloDocumento("DIEx", params.numeroDiexExterno));
+   }
+   if (params.incluiOficioExterno && params.numeroOficioExterno.trim()) {
+-    partes.push(`Ofício nº ${params.numeroOficioExterno.trim()}`);
++    partes.push(rotuloDocumento("Ofício", params.numeroOficioExterno));
+   }
+   return partes.join(" e ");
+ };
+ 
++// Prefixa "DIEx nº"/"Ofício nº" sem duplicar quando quem digitou já incluiu o
++// prefixo (o exemplo do campo é "DIEx nº 123/2026").
++export const rotuloDocumento = (tipo: "DIEx" | "Ofício", numero: string): string => {
++  const limpo = numero.trim();
++  const jaTemPrefixo = new RegExp(`^${tipo === "Ofício" ? "of[ií]cio" : "diex"}\\b`, "i").test(limpo);
++  return jaTemPrefixo ? limpo : `${tipo} nº ${limpo}`;
++};
++
++// Mensagem de chat/histórico ao assinar um documento. Quando o documento é o
++// de uma reiteração, abre com a ordem dela ("1ª reiteração assinada por …").
++export const descricaoAssinatura = (params: {
++  numero: string;
++  autoridade: string;
++  ordemReiteracao?: number | null;
++  prazoISO?: string;
++}): string => {
++  const inicio = params.ordemReiteracao
++    ? `${params.ordemReiteracao}ª reiteração assinada por ${params.autoridade}: ${params.numero}`
++    : `Documento ${params.numero} assinado por ${params.autoridade}`;
++  const fim = params.prazoISO?.trim() ? `Prazo até ${formatarData(params.prazoISO.trim())}.` : "Sem prazo.";
++  return `${inicio}. ${fim}`;
++};
++
++// Posição da situação na sequência do fluxo DU; o arraste no Kanban só pode
++// ir para uma etapa de índice MENOR (retroceder).
++export const etapaFluxoDU = (situacao?: string): number => {
++  const ordem: Record<SituacaoFluxoDU, number> = {
++    MESA_ASSESSOR: 0,
++    CHEFIA_DILIGENCIA: 1,
++    AGUARDANDO_ASSINATURA: 2,
++    AGUARDANDO_RESPOSTA: 3,
++    FINALIZADO: 4,
++  };
++  return ordem[normalizeSituacao(situacao)] ?? 0;
++};
++
++// Remove o prefixo repetido que o código antigo gravava quando o usuário já
++// digitava "Ofício nº …"/"DIEx nº …" no campo ("Ofício nº Ofício nº 1654…").
++export const limparPrefixoDuplicado = (texto: string): string =>
++  texto.replace(/\b(?:DIEx|Of[ií]cio)\s*n[º°o.]*\s*(?=(?:DIEx|Of[ií]cio)\b)/gi, "");
++
+ // Mapeia QUALQUER estado legado para um dos 4 estados ativos do V2.1.
+ export const normalizeSituacao = (situacao?: string): SituacaoFluxoDU => {
+   switch (situacao) {
+diff --git a/src/components/modals/CadastroDU.tsx b/src/components/modals/CadastroDU.tsx
+index d115b32..9370185 100644
+--- a/src/components/modals/CadastroDU.tsx
++++ b/src/components/modals/CadastroDU.tsx
+@@ -13,7 +13,7 @@ import { db } from "@/lib/firebase";
+ import { useAuth } from "@/hooks/useAuth";
+ import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
+ import { registrarErro } from "@/lib/errorLog";
+-import { dataCivilAtual, diaUtilAnteriorOuIgual, ehDiaUtil, formatarData } from "@/lib/prazo";
++import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData } from "@/lib/prazo";
+ import {
+   DEFAULT_ORIGENS_DU_DOCUMENTOS,
+   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
+@@ -49,30 +49,6 @@ const sanitizarPayload = (obj: unknown): unknown => {
+   return obj;
+ };
+ 
+-// Prazo interno = 2 dias antes do prazo fatal. Quando isso cair antes da
+-// data de entrada (prazo fatal muito próximo, sem os 2 dias de folga),
+-// usa o próprio prazo fatal — nunca um prazo interno "no passado". Em
+-// qualquer um dos dois casos, se o resultado cair em fim de semana ou
+-// feriado nacional, volta pro dia útil anterior (ver diaUtilAnteriorOuIgual
+-// em @/lib/prazo) — nunca marca prazo interno pra um dia sem expediente.
+-function calcularPrazoInternoDU(prazoFatal: string, dataEntrada: string): string {
+-  if (!prazoFatal) return "";
+-  const dFatal = new Date(`${prazoFatal}T00:00:00`);
+-  if (Number.isNaN(dFatal.getTime())) return "";
+-
+-  const dInterno = new Date(dFatal);
+-  dInterno.setDate(dInterno.getDate() - 2);
+-
+-  const dEntrada = dataEntrada ? new Date(`${dataEntrada}T00:00:00`) : null;
+-  if (dEntrada && !Number.isNaN(dEntrada.getTime()) && dInterno < dEntrada) {
+-    return diaUtilAnteriorOuIgual(prazoFatal);
+-  }
+-
+-  const pad = (n: number) => String(n).padStart(2, "0");
+-  const candidato = `${dInterno.getFullYear()}-${pad(dInterno.getMonth() + 1)}-${pad(dInterno.getDate())}`;
+-  return diaUtilAnteriorOuIgual(candidato);
+-}
+-
+ const inferirSetorPorCampos = (...valores: Array<unknown>): "DU" | "PA" | "" => {
+   const candidatos = valores
+     .filter(Boolean)
+@@ -196,14 +172,14 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
+       toast.error("Informe a parte.");
+       return;
+     }
+-    if (!origemDU) {
+-      toast.error("Selecione a origem do processo DU.");
+-      return;
+-    }
+     if (!assunto.trim()) {
+       toast.error("Selecione o assunto principal do processo DU.");
+       return;
+     }
++    if (!origemDU) {
++      toast.error("Selecione a origem do processo DU.");
++      return;
++    }
+ 
+     if (!processo?.id) {
+       if (!user?.uid || !user?.email) {
+@@ -287,6 +263,10 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
+         isMS,
+         prazoInternoDU: prazoInternoDU || null,
+         prazoFatalDU: prazoFatalDU || null,
++        // Na edição, também zera os espelhos legados: versões antigas do
++        // fluxo gravavam o "prazo de resposta" nesses campos, e o mapeamento
++        // (useProcessos) cai neles quando prazoFatalDU está vazio.
++        ...(processo?.id ? { prazoFatal: prazoFatalDU || null, finalPrazo: prazoFatalDU || null } : {}),
+         notificacaoAdminPendente: true,
+         notificacaoAdminEm: agoraISO,
+         notificacaoAdminPorNome: autorCadastro,
+@@ -475,7 +455,9 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
+         <form onSubmit={handleSubmit} className="space-y-6">
+           <div className="grid grid-cols-2 gap-4">
+             <div className="space-y-2">
+-              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">NUP / SAPIENS / Nº Documento</Label>
++              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
++                NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
++              </Label>
+               <Input
+                 id="numeroProcesso"
+                 value={numeroProcesso}
+@@ -485,7 +467,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
+             </div>
+ 
+             <div className="space-y-2">
+-              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado</Label>
++              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
+               <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
+             </div>
+           </div>
+diff --git a/src/hooks/useProcessos.ts b/src/hooks/useProcessos.ts
+index 148e3e7..0933a35 100644
+--- a/src/hooks/useProcessos.ts
++++ b/src/hooks/useProcessos.ts
+@@ -25,7 +25,8 @@ import { registrarErro } from "@/lib/errorLog";
+ // campo `ativo`) rode no m\u00e1ximo UMA vez por sess\u00e3o do navegador, mesmo que o
+ // hook seja remontado (StrictMode, troca de rota, etc.).
+ let recuperacaoFantasmasExecutada = false;
+-import { calcularPrazoFinalPA, normalizarTextoHistoricoPrazoPA } from "@/lib/prazo";
++import { calcularPrazoFinalPA, calcularPrazoInternoDU, normalizarTextoHistoricoPrazoPA } from "@/lib/prazo";
++import { abrirReiteracao } from "@/lib/reiteracoes";
+ import type { SiteSettings } from "@/types/siteSettings";
+ 
+ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | null, ehAdminEfetivo?: boolean) {
+@@ -390,7 +391,9 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser |
+                 parteContraria: procData.parteContraria || "N/A",
+                 tipoAcao: procData.assunto || procData.tipoAcao || "Sem assunto",
+                 responsavel: procData.responsavel || responsavelLegado || (setorCanonico === "PA" && !ehIPouOutrosPA && !aindaNaoDistribuidoPA ? (procData.criadoPorNome || procData.atualizadoPorNome || "") : ""),
+-                prazo: procData.prazoInternoDU || procData.prazo || procData.pedidoSubsidios?.dataPrazo || procData.pedidoSubsidios?.prazoResposta,
++                prazo: setorCanonico === "DU" && prazoFatalProcesso
++                  ? calcularPrazoInternoDU(prazoFatalProcesso, procData.dataEntrada) || undefined
++                  : procData.prazoInternoDU || procData.prazo || procData.pedidoSubsidios?.dataPrazo || procData.pedidoSubsidios?.prazoResposta,
+                 prazoFatal: prazoFatalProcesso,
+                 descricao: descricaoUltimoMovimento,
+                 status: statusMapeado,
+@@ -675,11 +678,11 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser |
+       });
+ 
+       for (const p of processosParaVerificar) {
++        // O prazo que vence aqui é o de RESPOSTA do pedido de subsídios; o
++        // prazo fatal do processo é outro e não entra nesta conta.
+         const prazoStr =
+-          (p as unknown as Record<string, string | undefined>).prazoFatalDU
+-          || p.prazoFatal
+-          || p.pedidoSubsidios?.dataPrazo
+-          || p.pedidoSubsidios?.prazoResposta;
++          p.pedidoSubsidios?.prazoResposta
++          || p.pedidoSubsidios?.dataPrazo;
+         if (!prazoStr) continue;
+ 
+         const dataPrazo = new Date(`${prazoStr}T00:00:00`);
+@@ -690,7 +693,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser |
+         if (hoje > dataLimite) {
+           try {
+             const processoRef = doc(db, "processos", p.id);
+-            const reiteracoesAtual = Number(p.pedidoSubsidios?.reiteracoes) || 0;
++            const aberta = abrirReiteracao(p.pedidoSubsidios, new Date().toISOString());
+             const msgSistema =
+               "🤖 SISTEMA: Prazo vencido com tolerância ultrapassada. Processo retornado automaticamente para a mesa do assessor para providências de reiteração.";
+ 
+@@ -704,10 +707,8 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser |
+               "pedidoSubsidios.numeroRecebido": "",
+               "pedidoSubsidios.dataPrazo": "",
+               "pedidoSubsidios.prazoResposta": "",
+-              "pedidoSubsidios.reiteracoes": reiteracoesAtual + 1,
+-              prazoFatalDU: null,
+-              prazoFatal: null,
+-              finalPrazo: null,
++              "pedidoSubsidios.reiteracoes": aberta.total,
++              "pedidoSubsidios.reiteracoesLista": aberta.lista,
+               status: "Mesa do Assessor",
+               descricao: msgSistema,
+               atualizadoEm: Timestamp.now(),
+diff --git a/src/lib/correcoes.test.mjs b/src/lib/correcoes.test.mjs
+new file mode 100644
+index 0000000..3c9c4b0
+--- /dev/null
++++ b/src/lib/correcoes.test.mjs
+@@ -0,0 +1,216 @@
++// Verificação das correções F1–F15 e N1–N6 (lógica pura, sem Firebase).
++// Rodar com: npx tsx --test src/lib/correcoes.test.mjs
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import {
++  avisoPrazoAposFatal,
++  descricaoAssinatura,
++  etapaFluxoDU,
++  formatarNumeroExterno,
++  limparPrefixoDuplicado,
++  normalizeSituacao,
++  rotuloDocumento,
++  LABEL_SITUACAO,
++} from "../components/modals/AcoesDUModalNovo/shared.ts";
++import { getBadgeSituacaoDUContextual } from "./utils.ts";
++import { calcularPrazoInternoDU } from "./prazo.ts";
++import {
++  abrirReiteracao,
++  contarReiteracoes,
++  dataCurta,
++  listaReiteracoes,
++  reiteracaoPendente,
++  registrarEnvio,
++  ultimaReiteracaoEnviada,
++  ultimoEnvioHistorico,
++} from "./reiteracoes.ts";
++
++// ---------------------------------------------------------------- F1
++test("F1: aviso quando o prazo de resposta passa do fatal (15/12 × 20/12)", () => {
++  assert.match(avisoPrazoAposFatal("2026-12-20", "2026-12-15"), /ultrapassa o prazo fatal.*15\/12\/2026/);
++});
++test("F1: sem aviso quando resposta <= fatal ou faltando um dos dois", () => {
++  assert.equal(avisoPrazoAposFatal("2026-12-15", "2026-12-15"), null);
++  assert.equal(avisoPrazoAposFatal("2026-12-10", "2026-12-15"), null);
++  assert.equal(avisoPrazoAposFatal("", "2026-12-15"), null);
++  assert.equal(avisoPrazoAposFatal("2026-12-20", undefined), null);
++});
++
++// ---------------------------------------------------------------- F3
++test("F3: arrastar só pode retroceder (índice de etapa menor)", () => {
++  assert.ok(etapaFluxoDU("MESA_ASSESSOR") < etapaFluxoDU("AGUARDANDO_ASSINATURA"), "avançar = bloqueado");
++  assert.ok(etapaFluxoDU("CHEFIA_DILIGENCIA") < etapaFluxoDU("AGUARDANDO_RESPOSTA"));
++  assert.ok(etapaFluxoDU("AGUARDANDO_RESPOSTA") > etapaFluxoDU("CHEFIA_DILIGENCIA"), "retroceder = permitido");
++  assert.ok(etapaFluxoDU("AGUARDANDO_ASSINATURA") > etapaFluxoDU("enviado_admin"));
++  assert.equal(etapaFluxoDU("enviado_admin"), etapaFluxoDU("CHEFIA_DILIGENCIA"));
++  assert.equal(etapaFluxoDU("CHEFIA_DEFESA"), etapaFluxoDU("CHEFIA_DILIGENCIA"));
++  assert.equal(etapaFluxoDU(undefined), 0);
++});
++
++// ---------------------------------------------------------------- F4
++test("F4: prazo interno é sempre derivado do fatal (nunca diverge)", () => {
++  // Fatais citados no relato: 10/12, 14/12 e 18/12 com entrada em 01/11.
++  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-11-01"), "2026-12-08");
++  assert.equal(calcularPrazoInternoDU("2026-12-14", "2026-11-01"), "2026-12-11"); // 12/12 é sábado → sexta
++  assert.equal(calcularPrazoInternoDU("2026-12-18", "2026-11-01"), "2026-12-16");
++  assert.equal(calcularPrazoInternoDU("", "2026-11-01"), "");
++});
++
++// ---------------------------------------------------------------- F14
++test("F14: card na Mesa do Chefe mostra 'Mesa do Chefe', não 'Mesa do Assessor'", () => {
++  const b = getBadgeSituacaoDUContextual({ situacaoFluxo: "CHEFIA_DILIGENCIA", status: "Mesa do Chefe", responsavel: "Cap Fulano" });
++  assert.equal(b, "Mesa do Chefe");
++});
++test("F14: sem assessor, o status é 'Aguardando Distribuição' (nunca 'Na Chefia')", () => {
++  assert.equal(
++    getBadgeSituacaoDUContextual({ situacaoFluxo: "CHEFIA_DILIGENCIA", status: "Na Chefia", responsavel: "" }),
++    "Aguardando Distribuição",
++  );
++  assert.equal(
++    getBadgeSituacaoDUContextual({ situacaoFluxo: undefined, status: "Aguardando Distribuição", responsavel: "" }),
++    "Aguardando Distribuição",
++  );
++  assert.equal(
++    getBadgeSituacaoDUContextual({ situacaoFluxo: undefined, status: "andamento", responsavel: "" }),
++    "Aguardando Distribuição",
++  );
++});
++test("F14: demais estados continuam corretos", () => {
++  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "MESA_ASSESSOR", status: "x", responsavel: "Cap Fulano" }), "Mesa do Assessor");
++  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "AGUARDANDO_RESPOSTA", status: "x", responsavel: "Cap Fulano" }), "Aguardando Resposta");
++  assert.equal(getBadgeSituacaoDUContextual({ situacaoFluxo: "AGUARDANDO_ASSINATURA", status: "x", responsavel: "Cap Fulano" }), "Aguardando Assinatura");
++  assert.equal(LABEL_SITUACAO.CHEFIA_DILIGENCIA, "Mesa do Chefe");
++  assert.equal(normalizeSituacao("enviado_admin"), "CHEFIA_DILIGENCIA");
++});
++
++// ---------------------------------------------------------------- N5
++test("N5: prefixo não duplica ('DIEx nº DIEx nº …')", () => {
++  assert.equal(rotuloDocumento("DIEx", "TESTE-1/2026"), "DIEx nº TESTE-1/2026");
++  assert.equal(rotuloDocumento("DIEx", "DIEx nº TESTE-1/2026"), "DIEx nº TESTE-1/2026");
++  assert.equal(rotuloDocumento("DIEx", "DIEx 045/2026"), "DIEx 045/2026");
++  assert.equal(rotuloDocumento("Ofício", "Ofício nº 9/2026"), "Ofício nº 9/2026");
++  assert.equal(rotuloDocumento("Ofício", "oficio 9/2026"), "oficio 9/2026");
++  assert.equal(
++    formatarNumeroExterno({
++      incluiDiexExterno: true, numeroDiexExterno: "DIEx nº TESTE-1/2026",
++      incluiOficioExterno: true, numeroOficioExterno: "Ofício nº TESTE-OF-1/2026",
++    }),
++    "DIEx nº TESTE-1/2026 e Ofício nº TESTE-OF-1/2026",
++  );
++  assert.equal(
++    formatarNumeroExterno({
++      incluiDiexExterno: true, numeroDiexExterno: "TESTE-1/2026",
++      incluiOficioExterno: false, numeroOficioExterno: "",
++    }),
++    "DIEx nº TESTE-1/2026",
++  );
++});
++
++test("Registros já gravados com prefixo duplicado são exibidos limpos (caso 1057440)", () => {
++  assert.equal(
++    limparPrefixoDuplicado("Ofício nº Ofício nº 1654-Asse Ap As Jurd Cmdo/Cmdo 12ª RM"),
++    "Ofício nº 1654-Asse Ap As Jurd Cmdo/Cmdo 12ª RM",
++  );
++  assert.equal(limparPrefixoDuplicado("DIEx nº DIEx nº 7/2026"), "DIEx nº 7/2026");
++  assert.equal(limparPrefixoDuplicado("DIEx nº A e Ofício nº B"), "DIEx nº A e Ofício nº B", "combinado legítimo intacto");
++  assert.equal(limparPrefixoDuplicado("DIEx-13947-Asse Ap As Jurd"), "DIEx-13947-Asse Ap As Jurd");
++});
++
++// ---------------------------------------------------------------- Reiterações / N4
++test("Reiterações: pedido + 2 reiterações (DIEx+Ofício) → 4 documentos em 3 linhas, etiquetadas", () => {
++  let pedido = {};
++
++  // Pedido original (Chefe assina, só DIEx).
++  let envio = registrarEnvio(pedido, { numero: "DIEx 100/2026", assinadoPor: "chefe", dataEnvio: "2026-12-01", prazo: "2026-12-08", acao: "DILIGENCIA" });
++  assert.equal(envio.rotulo, "Pedido original");
++  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
++  assert.equal(contarReiteracoes(pedido), 0);
++
++  // 1ª reiteração aberta (devolução) → ainda sem documento.
++  let aberta = abrirReiteracao(pedido, "2026-12-09T10:00:00Z");
++  assert.equal(aberta.aberta, true);
++  pedido = { ...pedido, reiteracoes: aberta.total, reiteracoesLista: aberta.lista };
++  assert.equal(reiteracaoPendente(pedido).ordem, 1);
++  assert.equal(ultimoEnvioHistorico(pedido).numero, "DIEx 100/2026");
++  assert.equal(ultimoEnvioHistorico(pedido).prazo, "2026-12-08");
++
++  // Comandante assina DIEx + Ofício → UMA linha combinada, vinculada à 1ª reiteração.
++  const combinado = "DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026";
++  envio = registrarEnvio(pedido, { numero: combinado, diex: "TESTE-REIT-1/2026", oficio: "TESTE-REIT-OF-1/2026", assinadoPor: "cmt", dataEnvio: "2026-12-10", prazo: "2026-12-14", acao: "DILIGENCIA" });
++  assert.equal(envio.rotulo, "1ª reiteração");
++  assert.equal(envio.ordem, 1);
++  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
++  assert.equal(reiteracaoPendente(pedido), null);
++  assert.equal(ultimaReiteracaoEnviada(pedido).numero, combinado);
++  assert.equal(ultimaReiteracaoEnviada(pedido).prazo, "2026-12-14");
++  assert.equal(dataCurta(ultimaReiteracaoEnviada(pedido).prazo), "14/12");
++
++  // 2ª reiteração.
++  aberta = abrirReiteracao(pedido, "2026-12-15T10:00:00Z");
++  pedido = { ...pedido, reiteracoes: aberta.total, reiteracoesLista: aberta.lista };
++  assert.equal(reiteracaoPendente(pedido).ordem, 2);
++  envio = registrarEnvio(pedido, { numero: "DIEx nº R2/2026", assinadoPor: "chefe", dataEnvio: "2026-12-16", prazo: "2026-12-22", acao: "DILIGENCIA" });
++  pedido = { ...pedido, numeroDiexHistorico: envio.historico, reiteracoesLista: envio.lista };
++
++  assert.equal(contarReiteracoes(pedido), 2, "contador = tamanho da lista");
++  assert.equal(pedido.numeroDiexHistorico.length, 3, "sem linhas duplicadas (N4)");
++  assert.deepEqual(
++    pedido.numeroDiexHistorico.map((h) => h.rotulo),
++    ["Pedido original", "1ª reiteração", "2ª reiteração"],
++  );
++  assert.ok(!pedido.numeroDiexHistorico.some((h) => h.numero === "TESTE-REIT-1/2026"), "documentos não aparecem soltos");
++});
++
++test("Reiterações: devolução automática + marcação do assessor não contam duas vezes", () => {
++  const robo = abrirReiteracao({}, "2026-12-09T10:00:00Z");
++  const pedido = { reiteracoes: robo.total, reiteracoesLista: robo.lista };
++  const assessor = abrirReiteracao(pedido, "2026-12-09T11:00:00Z");
++  assert.equal(assessor.aberta, false);
++  assert.equal(assessor.total, 1);
++  assert.equal(assessor.lista.length, 1);
++});
++
++test("Reiterações: processo antigo (só contador) mantém o total e a nova reiteração é a 3ª", () => {
++  const legado = { reiteracoes: 2, numeroDiexHistorico: ["DIEx a", "DIEx b", "DIEx c"] };
++  assert.equal(contarReiteracoes(legado), 2);
++  assert.equal(listaReiteracoes(legado).length, 0);
++  const aberta = abrirReiteracao(legado, "2026-12-20T00:00:00Z");
++  assert.equal(aberta.total, 3);
++  assert.equal(aberta.lista[0].ordem, 3);
++});
++
++test("Resposta definitiva não consome a reiteração pendente e recebe etiqueta própria", () => {
++  const aberta = abrirReiteracao({}, "2026-12-09T10:00:00Z");
++  const pedido = { reiteracoes: 1, reiteracoesLista: aberta.lista };
++  const r = registrarEnvio(pedido, { numero: "Ofício 7/2026", dataEnvio: "2026-12-11", acao: "DEFESA" });
++  assert.equal(r.rotulo, "Resposta definitiva");
++  assert.equal(r.ordem, null);
++  assert.equal(r.lista[0].numero, undefined);
++});
++
++test("Envio com número repetido não duplica a linha do histórico", () => {
++  const primeiro = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
++  const segundo = registrarEnvio({ numeroDiexHistorico: primeiro.historico }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-02", acao: "DILIGENCIA" });
++  assert.equal(segundo.historico.length, 1);
++});
++
++// ---------------------------------------------------------------- Chat (item 3)
++test("Chat: mensagem de assinatura de reiteração e de pedido comum", () => {
++  assert.equal(
++    descricaoAssinatura({
++      numero: "DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026",
++      autoridade: "Comandante",
++      ordemReiteracao: 1,
++      prazoISO: "2026-12-14",
++    }),
++    "1ª reiteração assinada por Comandante: DIEx nº TESTE-REIT-1/2026 e Ofício nº TESTE-REIT-OF-1/2026. Prazo até 14/12/2026.",
++  );
++  assert.equal(
++    descricaoAssinatura({ numero: "DIEx nº 5/2026", autoridade: "CHEM", prazoISO: "2026-12-14" }),
++    "Documento DIEx nº 5/2026 assinado por CHEM. Prazo até 14/12/2026.",
++  );
++  assert.equal(
++    descricaoAssinatura({ numero: "DIEx nº 5/2026", autoridade: "CHEM" }),
++    "Documento DIEx nº 5/2026 assinado por CHEM. Sem prazo.",
++  );
++});
+diff --git a/src/lib/prazo.test.mjs b/src/lib/prazo.test.mjs
+index 2164e8f..564e1e1 100644
+--- a/src/lib/prazo.test.mjs
++++ b/src/lib/prazo.test.mjs
+@@ -9,6 +9,7 @@ import { format } from "date-fns";
+ import {
+   calcularFaixasProrrogacaoPA,
+   calcularPrazoFinalPA,
++  calcularPrazoInternoDU,
+   mesAtualLocal,
+   validarProrrogacoesPA,
+ } from "./prazo.ts";
+@@ -106,3 +107,17 @@ for (const diaSimulado of DIAS_DE_REFERENCIA) {
+     }
+   });
+ }
++
++test("Prazo interno DU: 2 dias antes do fatal, recuando para dia útil", () => {
++  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-11-01"), "2026-12-08");
++  // 07/12 (segunda) − 2 dias cai no sábado 05/12 → recua para sexta 04/12.
++  assert.equal(calcularPrazoInternoDU("2026-12-07", "2026-11-01"), "2026-12-04");
++});
++
++test("Prazo interno DU: sem folga desde a entrada, usa o próprio fatal", () => {
++  assert.equal(calcularPrazoInternoDU("2026-12-10", "2026-12-09"), "2026-12-10");
++});
++
++test("Prazo interno DU: sem prazo fatal, retorna vazio", () => {
++  assert.equal(calcularPrazoInternoDU("", "2026-11-01"), "");
++});
+diff --git a/src/lib/prazo.ts b/src/lib/prazo.ts
+index 4f85897..9dfbbd8 100644
+--- a/src/lib/prazo.ts
++++ b/src/lib/prazo.ts
+@@ -163,6 +163,28 @@ export function diaUtilAnteriorOuIgual(dataISO: string): string {
+   return chaveDiaCivil(cursor);
+ }
+ 
++// Prazo interno do DU = 2 dias antes do prazo fatal. Quando isso cair antes
++// da data de entrada (sem os 2 dias de folga), usa o próprio prazo fatal —
++// nunca um prazo interno "no passado". Em ambos os casos recua para o dia
++// útil anterior se cair em fim de semana ou feriado nacional. É a única fonte
++// do prazo interno: o card e o formulário de edição derivam dele, então
++// nunca divergem entre si nem do prazo fatal.
++export function calcularPrazoInternoDU(prazoFatal: unknown, dataEntrada?: unknown): string {
++  if (!prazoFatal) return "";
++  const dFatal = toDateLocal(prazoFatal);
++  if (!dFatal) return "";
++
++  const dInterno = new Date(dFatal);
++  dInterno.setDate(dInterno.getDate() - 2);
++
++  const dEntrada = dataEntrada ? toDateLocal(dataEntrada) : null;
++  if (dEntrada && chaveDiaCivil(dInterno) < chaveDiaCivil(dEntrada)) {
++    return diaUtilAnteriorOuIgual(chaveDiaCivil(dFatal));
++  }
++
++  return diaUtilAnteriorOuIgual(chaveDiaCivil(dInterno));
++}
++
+ type ProrrogacaoPA = {
+   dias?: number | null;
+   inicio?: string | null;
+diff --git a/src/lib/reiteracoes.test.mjs b/src/lib/reiteracoes.test.mjs
+new file mode 100644
+index 0000000..e3a1585
+--- /dev/null
++++ b/src/lib/reiteracoes.test.mjs
+@@ -0,0 +1,32 @@
++// Rodar com: npx tsx --test src/lib/reiteracoes.test.mjs
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { abrirReiteracao, contarReiteracoes, registrarEnvio } from "./reiteracoes.ts";
++
++test("Envio original recebe a etiqueta 'Pedido original'", () => {
++  const r = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
++  assert.equal(r.rotulo, "Pedido original");
++  assert.equal(r.historico.length, 1);
++});
++
++test("Reiteração: o documento vincula-se à reiteração aberta, numa linha só", () => {
++  const aberta = abrirReiteracao({ numeroDiexHistorico: ["DIEx 1/2026"] }, "2026-12-05T00:00:00Z");
++  const pedido = { numeroDiexHistorico: ["DIEx 1/2026"], reiteracoesLista: aberta.lista, reiteracoes: aberta.total };
++  const r = registrarEnvio(pedido, {
++    numero: "DIEx nº A e Ofício nº B",
++    assinadoPor: "cmt",
++    dataEnvio: "2026-12-07",
++    prazo: "2026-12-14",
++  });
++  assert.equal(r.rotulo, "1ª reiteração");
++  assert.equal(r.lista[0].numero, "DIEx nº A e Ofício nº B");
++  assert.equal(r.historico.length, 2);
++  assert.equal(contarReiteracoes({ ...pedido, reiteracoesLista: r.lista }), 1);
++});
++
++test("Reiteração já aberta não é contada duas vezes", () => {
++  const a = abrirReiteracao({}, "2026-12-05T00:00:00Z");
++  const b = abrirReiteracao({ reiteracoesLista: a.lista, reiteracoes: a.total }, "2026-12-06T00:00:00Z");
++  assert.equal(b.aberta, false);
++  assert.equal(b.total, 1);
++});
+diff --git a/src/lib/reiteracoes.ts b/src/lib/reiteracoes.ts
+new file mode 100644
+index 0000000..7c58651
+--- /dev/null
++++ b/src/lib/reiteracoes.ts
+@@ -0,0 +1,115 @@
++import type { EnvioHistoricoDU, PedidoSubsidios, ReiteracaoDU } from "@/types/processo";
++
++// Reiterações do fluxo DU. Cada reiteração é aberta quando o pedido volta à
++// Chefia (devolução manual ou Robô Vigia) e fica "pendente" até o documento
++// dela ser assinado; aí recebe número, signatário, data e prazo. O total de
++// reiterações é o tamanho da lista — processos antigos, que só têm o
++// contador `reiteracoes`, continuam valendo pelo maior dos dois.
++
++type PedidoBruto = Partial<PedidoSubsidios> | Record<string, unknown> | null | undefined;
++
++const lerPedido = (pedido: PedidoBruto) => (pedido || {}) as Partial<PedidoSubsidios>;
++
++export function listaReiteracoes(pedido: PedidoBruto): ReiteracaoDU[] {
++  const lista = lerPedido(pedido).reiteracoesLista;
++  return Array.isArray(lista) ? lista : [];
++}
++
++export function contarReiteracoes(pedido: PedidoBruto): number {
++  return Math.max(listaReiteracoes(pedido).length, Number(lerPedido(pedido).reiteracoes) || 0);
++}
++
++export const rotuloReiteracao = (ordem: number) => `${ordem}ª reiteração`;
++
++export function reiteracaoPendente(pedido: PedidoBruto): ReiteracaoDU | null {
++  const lista = listaReiteracoes(pedido);
++  const ultima = lista[lista.length - 1];
++  return ultima && !ultima.numero ? ultima : null;
++}
++
++export function ultimaReiteracaoEnviada(pedido: PedidoBruto): ReiteracaoDU | null {
++  const lista = listaReiteracoes(pedido);
++  for (let i = lista.length - 1; i >= 0; i--) {
++    if (lista[i].numero) return lista[i];
++  }
++  return null;
++}
++
++// Abre uma nova reiteração. Se já há uma pendente (ex.: o Robô Vigia já abriu
++// ao devolver o processo e o assessor marcou "Reiteração" ao despachar), não
++// abre outra — evita contar a mesma cobrança duas vezes.
++export function abrirReiteracao(
++  pedido: PedidoBruto,
++  agoraISO: string,
++): { lista: ReiteracaoDU[]; total: number; aberta: boolean } {
++  const lista = listaReiteracoes(pedido);
++  const totalAtual = contarReiteracoes(pedido);
++  if (reiteracaoPendente(pedido)) return { lista, total: totalAtual, aberta: false };
++  const total = totalAtual + 1;
++  return { lista: [...lista, { ordem: total, iniciadaEm: agoraISO }], total, aberta: true };
++}
++
++export interface EnvioDU {
++  numero: string;
++  diex?: string;
++  oficio?: string;
++  assinadoPor?: "chefe" | "chem" | "cmt";
++  dataEnvio: string;
++  prazo?: string;
++  acao?: "DILIGENCIA" | "DEFESA";
++}
++
++// Registra um documento enviado: uma única linha no histórico de Enviados
++// (documento combinado DIEx+Ofício numa linha só), com a etiqueta do envio, e
++// vincula o documento à reiteração pendente, se houver.
++export function registrarEnvio(pedido: PedidoBruto, envio: EnvioDU) {
++  const bruto = lerPedido(pedido).numeroDiexHistorico;
++  const historico: Array<string | EnvioHistoricoDU> = Array.isArray(bruto) ? [...bruto] : [];
++  const lista = listaReiteracoes(pedido).map((r) => ({ ...r }));
++  const pendente = reiteracaoPendente(pedido) ? lista[lista.length - 1] : null;
++  const ehResposta = envio.acao === "DEFESA";
++
++  let rotulo: string | undefined;
++  if (ehResposta) rotulo = "Resposta definitiva";
++  else if (pendente) rotulo = rotuloReiteracao(pendente.ordem);
++  else if (contarReiteracoes(pedido) === 0) rotulo = "Pedido original";
++
++  if (pendente && !ehResposta) {
++    pendente.numero = envio.numero;
++    pendente.dataEnvio = envio.dataEnvio;
++    if (envio.diex) pendente.diex = envio.diex;
++    if (envio.oficio) pendente.oficio = envio.oficio;
++    if (envio.assinadoPor) pendente.assinadoPor = envio.assinadoPor;
++    if (envio.prazo) pendente.prazo = envio.prazo;
++  }
++
++  const jaExiste = historico.some(
++    (item) => (typeof item === "string" ? item : item?.numero) === envio.numero,
++  );
++  if (!jaExiste) {
++    const item: EnvioHistoricoDU = { numero: envio.numero, dataEnvio: envio.dataEnvio };
++    if (envio.prazo) item.prazo = envio.prazo;
++    if (rotulo) item.rotulo = rotulo;
++    historico.push(item);
++  }
++
++  return { historico, lista, rotulo, ordem: pendente && !ehResposta ? pendente.ordem : null };
++}
++
++// Último documento enviado (para o cabeçalho "último envio" na Chefia/SPED).
++export function ultimoEnvioHistorico(pedido: PedidoBruto): { numero: string; prazo?: string } | null {
++  const historico = lerPedido(pedido).numeroDiexHistorico;
++  if (!Array.isArray(historico)) return null;
++  for (let i = historico.length - 1; i >= 0; i--) {
++    const item = historico[i];
++    const numero = typeof item === "string" ? item : item?.numero;
++    if (numero) return { numero, prazo: typeof item === "string" ? undefined : item.prazo };
++  }
++  return null;
++}
++
++// "2025-12-14" → "14/12" (rótulo curto do card).
++export function dataCurta(dataISO?: string | null): string {
++  const m = String(dataISO || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
++  return m ? `${m[3]}/${m[2]}` : "";
++}
+diff --git a/src/lib/utils.ts b/src/lib/utils.ts
+index 36a6760..7789901 100644
+--- a/src/lib/utils.ts
++++ b/src/lib/utils.ts
+@@ -10,7 +10,7 @@ export function cn(...inputs: ClassValue[]) {
+ // correspondente no Kanban. Usado por badges em cards e modais de detalhes.
+ const BADGE_SITUACAO_DU: Record<string, string> = {
+   MESA_ASSESSOR: "Mesa do Assessor",
+-  CHEFIA_DILIGENCIA: "Mesa da Chefia",
++  CHEFIA_DILIGENCIA: "Mesa do Chefe",
+   AGUARDANDO_ASSINATURA: "Aguardando Assinatura",
+   AGUARDANDO_RESPOSTA: "Aguardando Resposta",
+ };
+@@ -52,9 +52,18 @@ export function getBadgeSituacaoDUContextual(params: {
+   if (statusNormalizado.includes("aguardando conferencia da chefia")) return "Conferência do Chefe/Admin";
+   if (situacaoSubsidioNorm === "APROVADO_EXTERNO_ENVIADO_CHEM" || statusNormalizado.includes("aguardando assinatura do chem")) return "Aguardando Assinatura do CHEM";
+   if (situacaoSubsidioNorm === "RESPOSTA_ASSINADA_CHEM") return "Liberado para Finalização";
++  // Estados de Chefia vêm ANTES do "tem responsável": o assessor continua
++  // atribuído enquanto o card está na Mesa do Chefe, e o kanban o mostra lá —
++  // o badge não pode dizer "Mesa do Assessor".
++  if (
++    situacaoSubsidioNorm === "CHEFIA_DILIGENCIA"
++    || situacaoSubsidioNorm === "CHEFIA_DEFESA"
++    || situacaoSubsidioNorm === "ENVIADO_ADMIN"
++  ) {
++    return "Mesa do Chefe";
++  }
+   if (responsavelAtribuido) return "Mesa do Assessor";
+-  if (situacaoSubsidioNorm === "CHEFIA_DILIGENCIA") return "Na Chefia - Diligência";
+-  if (situacaoSubsidioNorm === "CHEFIA_DEFESA") return "Na Chefia - Defesa";
++  if (!situacaoSubsidioNorm) return "Aguardando Distribuição";
+ 
+   return getBadgeSituacaoDU(params.situacaoFluxo);
+ }
+diff --git a/src/router.tsx b/src/router.tsx
+index d3b3b60..9b4637a 100644
+--- a/src/router.tsx
++++ b/src/router.tsx
+@@ -2,8 +2,9 @@ import { createRouter, useRouter } from "@tanstack/react-router";
+ import { routeTree } from "./routeTree.gen";
+ 
+ // eslint-disable-next-line react-refresh/only-export-components
+-function DefaultErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
++function DefaultErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
+   const router = useRouter();
++  const mensagemErro = error instanceof Error ? error.message : "";
+ 
+   return (
+     <div className="flex min-h-screen items-center justify-center bg-background px-4">
+@@ -28,9 +29,9 @@ function DefaultErrorComponent({ error, reset }: { error: Error; reset: () => vo
+         <p className="mt-2 text-sm text-muted-foreground">
+           An unexpected error occurred. Please try again.
+         </p>
+-        {import.meta.env.DEV && error.message && (
++        {import.meta.env.DEV && mensagemErro && (
+           <pre className="mt-4 max-h-40 overflow-auto rounded-md bg-muted p-3 text-left font-mono text-xs text-destructive">
+-            {error.message}
++            {mensagemErro}
+           </pre>
+         )}
+         <div className="mt-6 flex items-center justify-center gap-3">
+diff --git a/src/routes/__root.tsx b/src/routes/__root.tsx
+index 14be34e..f14a0f3 100644
+--- a/src/routes/__root.tsx
++++ b/src/routes/__root.tsx
+@@ -23,8 +23,9 @@ function NotFoundComponent() {
+   );
+ }
+ 
+-function RootErrorComponent({ error }: { error: Error }) {
+-  console.error("❌ Erro na aplicação:", error);
++function RootErrorComponent({ error: erroBruto }: { error: unknown }) {
++  console.error("❌ Erro na aplicação:", erroBruto);
++  const error = erroBruto instanceof Error ? erroBruto : new Error(String(erroBruto ?? ""));
+   
+   return (
+     <div className="flex min-h-screen items-center justify-center bg-background px-4">
+diff --git a/src/routes/index.tsx b/src/routes/index.tsx
+index 7a56584..bf536cc 100644
+--- a/src/routes/index.tsx
++++ b/src/routes/index.tsx
+@@ -41,17 +41,13 @@ import { AlertaFeriasPendentes } from "@/components/AlertaFeriasPendentes";
+ import { AlertaProcessosVencidos } from "@/components/AlertaProcessosVencidos";
+ import { ComandoAssJurBanner } from "@/components/ComandoAssJurBanner";
+ import { MesaTrabalho } from "@/components/MesaTrabalho";
+-import { IAChatBox } from "@/components/IAChatBox";
+ import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
+ import type { SiteSettings } from "@/types/siteSettings";
+-import { statusPrazo, formatarData } from "@/lib/prazo";
++import { statusPrazo, formatarData, calcularPrazoInternoDU } from "@/lib/prazo";
+ import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
+ import { registrarErro } from "@/lib/errorLog";
+ import { toast } from "sonner";
+ 
+-// Desligado temporariamente: créditos da API Gemini esgotados (ver functions/index.js geminiChat).
+-const IA_CHAT_HABILITADA = false;
+-
+ const KanbanBoard = lazy(() =>
+   import("@/components/KanbanBoard").then((m) => ({ default: m.KanbanBoard })),
+ );
+@@ -120,6 +116,7 @@ export const Route = createFileRoute("/")({
+   }),
+   component: Index,
+   errorComponent: ({ error }) => {
++    const mensagemErro = error instanceof Error ? error.message : "";
+     console.error("❌ Erro na rota index:", error);
+     return (
+       <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+@@ -141,7 +138,7 @@ export const Route = createFileRoute("/")({
+           </div>
+           <h1 className="text-2xl font-bold text-slate-900">Erro ao Carregar Dashboard</h1>
+           <p className="mt-3 text-sm text-slate-600">
+-            {error.message ||
++            {mensagemErro ||
+               "Ocorreu um erro ao carregar os dados. Verifique sua conexão e as regras do Firebase."}
+           </p>
+           <div className="mt-6 space-x-2">
+@@ -944,7 +941,44 @@ function Index() {
+             // senão o campo de resposta já vinha preenchido com o fantasma.
+             ...(retrocessoFluxo === "AGUARDANDO_RESPOSTA" ? { numeroRecebido: "" } : {}),
+           };
++          // O Kanban também classifica pelo texto de `status`; deixá-lo no
++          // valor antigo faz o card ficar numa coluna e o rótulo em outra.
++          if (setorNorm === "DU") {
++            const STATUS_POR_SITUACAO: Record<string, string> = {
++              MESA_ASSESSOR: "Mesa do Assessor",
++              enviado_admin: "Mesa do Chefe",
++              AGUARDANDO_ASSINATURA: "Aguardando Assinatura no SPED",
++              AGUARDANDO_RESPOSTA: "Aguardando Resposta",
++            };
++            const statusNovo = STATUS_POR_SITUACAO[retrocessoFluxo];
++            if (statusNovo) patchProcesso.status = statusNovo as Processo["status"];
++          }
++        }
++      }
++
++      // O "Desfazer" do card restaura `ultimaAcaoFluxo.previousDoc`. Um arraste
++      // que só retrocede o fluxo (mesmo assessor) registra o próprio ponto de
++      // desfazer; sem isso, "Desfazer" caía no ponto de uma ação bem anterior
++      // (ex.: a Finalização, perdendo a Reabertura no meio do caminho). Se o
++      // responsável muda, a coleção `distribuicoes` também muda e um snapshot
++      // do processo sozinho não a restauraria — então o ponto de desfazer
++      // antigo (já obsoleto) é descartado em vez de ficar apontando errado.
++      const responsavelMudou = (processo.responsavel || "").trim() !== (novoResponsavel || "").trim();
++      const camposFluxo = patchProcesso as Record<string, unknown>;
++      if (retrocessoFluxo && !responsavelMudou) {
++        const snapshotAntes = await buscarSnapshotBruto(processoId);
++        if (snapshotAntes) {
++          const previousDoc = { ...snapshotAntes };
++          delete previousDoc.ultimaAcaoFluxo;
++          camposFluxo.ultimaAcaoFluxo = {
++            tipo: String(processo.setor || "").trim().toUpperCase() === "PA" ? "PA" : "DU",
++            criadoEm: agoraISO,
++            criadoPorNome: autorNome,
++            previousDoc,
++          };
+         }
++      } else {
++        camposFluxo.ultimaAcaoFluxo = null;
+       }
+ 
+       // Atualiza o processo com responsável, data e autor
+@@ -1206,6 +1240,8 @@ function Index() {
+         patch.prazoFatal = novoPrazoFatal;
+         if (setor === "DU") {
+           patch.prazoFatalDU = novoPrazoFatal;
++          patch.finalPrazo = novoPrazoFatal;
++          patch.prazoInternoDU = calcularPrazoInternoDU(novoPrazoFatal, processo.dataEntrada) || null;
+         }
+       }
+ 
+@@ -1604,8 +1640,6 @@ function Index() {
+                 )}
+               </div>
+ 
+-              {IA_CHAT_HABILITADA && <IAChatBox processos={processosParaDashboard} />}
+-
+               {ehAdmin && (
+                 <AlertaFeriasPendentes
+                   itens={feriasPendentesItens}
+diff --git a/src/types/processo.ts b/src/types/processo.ts
+index 5fbebea..cd5a7a1 100644
+--- a/src/types/processo.ts
++++ b/src/types/processo.ts
+@@ -82,6 +82,28 @@ export interface DocumentoIP {
+   registradoEm?: string;
+ }
+ 
++export interface ReiteracaoDU {
++  ordem: number;
++  // Quando a reiteração foi aberta (devolução à Chefia / Robô Vigia).
++  iniciadaEm?: string;
++  // Preenchidos quando o documento da reiteração é assinado e enviado.
++  numero?: string;
++  diex?: string;
++  oficio?: string;
++  assinadoPor?: "chefe" | "chem" | "cmt";
++  dataEnvio?: string;
++  prazo?: string;
++}
++
++export interface EnvioHistoricoDU {
++  numero: string;
++  dataEnvio: string;
++  prazo?: string;
++  nomeDocumento?: string;
++  // "Pedido original", "1ª reiteração", "Resposta definitiva"…
++  rotulo?: string;
++}
++
+ export interface PedidoSubsidios {
+   tipoSolicitacao?: "primeira_vez" | "reiteracao";
+   tipoDestino?: "interno" | "externo";
+@@ -100,10 +122,7 @@ export interface PedidoSubsidios {
+   dataPrazo?: string;
+   // V2.5 — Histórico de documentos enviados.
+   // Aceita strings (formato legado) e objetos estruturados (novos envios).
+-  numeroDiexHistorico?: Array<
+-    | string
+-    | { numero: string; dataEnvio: string; prazo?: string; nomeDocumento?: string }
+-  >;
++  numeroDiexHistorico?: Array<string | EnvioHistoricoDU>;
+   prazoResposta?: string;
+   observacoes?: string;
+   // V2.4 — Composição de documentos externos (CHEM/Cmt).
+@@ -117,6 +136,9 @@ export interface PedidoSubsidios {
+   assinaturaChefiaEm?: string;
+   assinaturaChemEm?: string;
+   reiteracoes?: number;
++  // Uma entrada por reiteração, na ordem. `reiteracoes` acompanha o tamanho
++  // desta lista (processos antigos só têm o contador).
++  reiteracoesLista?: ReiteracaoDU[];
+   dataRecebido?: string;
+   historicoRecebidos?: Array<{ numero: string; dataRecebimento: string }>;
+ }
+diff --git a/vite.config.ts b/vite.config.ts
+index b374229..23b9f2b 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -17,11 +17,6 @@ export default defineConfig({
+ 				changeOrigin: true,
+ 				rewrite: () => "/criarUsuarioAdmin",
+ 			},
+-			"/api/geminiChat": {
+-				target: "https://us-central1-assjur-flow-12rm.cloudfunctions.net",
+-				changeOrigin: true,
+-				rewrite: () => "/geminiChat",
+-			},
+ 		},
+ 	},
+ 	plugins: [
