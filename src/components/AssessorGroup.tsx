@@ -509,6 +509,7 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
               onMarcarComoLido={onReadProcess}
               corDestaque={mapaCoresAssessores[(p.responsavel || "").trim()]}
               dentroDaMesaDoAssessor={vistaAssessor}
+              compacto={emJanela}
             />
           ))
         )}

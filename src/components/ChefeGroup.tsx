@@ -110,6 +110,7 @@ export function ChefeGroup({
                 naoLido={!!unreadProcessIds?.has(p.id)}
                 onMarcarComoLido={onReadProcess}
                 corDestaque={mapaCoresAssessores[(p.responsavel || "").trim()]}
+                compacto={emJanela}
               />
             );
           })
