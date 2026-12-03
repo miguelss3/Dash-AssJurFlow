@@ -54,16 +54,54 @@ describe("Celular: cartao enxuto dentro da janela", () => {
     expect(within(janela).getByText(/Assessor: Cap Fulano/)).toBeTruthy();
   });
 
-  it("Documentos abre os detalhes em modo leitura (sem Editar)", async () => {
+  it("Documentos mostra SO enviados e recebidos (nada de prazos, informacoes gerais ou edicao)", async () => {
+    celular(true);
+    const proc = du("1", {
+      pedidoSubsidios: {
+        situacaoFluxo: "AGUARDANDO_RESPOSTA", prazoResposta: "2999-01-01",
+        numeroDiexHistorico: [{ numero: "DIEx nº 10/2026", dataEnvio: "2026-11-02", rotulo: "Pedido original" }],
+        historicoRecebidos: [{ numero: "Ofício nº 77/2026", dataRecebimento: "2026-11-15" }],
+      },
+    });
+    render(<MesaDU processos={[proc]} assessores={[{ nome: "Cap Fulano", setor: "DU" }]}
+      onEdit={vi.fn()} onDelete={vi.fn()} onMove={vi.fn()} onRedistribuir={vi.fn()} ehAdmin />);
+    fireEvent.click(screen.getByRole("button", { name: /Abrir .*Aguardando Resposta/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Documentos" }));
+    const dialogos = await screen.findAllByRole("dialog");
+    const docs = dialogos[dialogos.length - 1];
+    expect(within(docs).getByRole("region", { name: "Enviados" })).toBeTruthy();
+    expect(within(docs).getByRole("region", { name: "Recebidos" })).toBeTruthy();
+    expect(within(docs).getByText("DIEx nº 10/2026")).toBeTruthy();
+    expect(within(docs).getByText("Pedido original")).toBeTruthy();
+    expect(within(docs).getByText("Ofício nº 77/2026")).toBeTruthy();
+    expect(within(docs).getByText(/Enviado em/)).toBeTruthy();
+    expect(within(docs).getByText(/Recebido em/)).toBeTruthy();
+    for (const proibido of [/Informações Gerais/, /Prazos e Datas/, /Parte \/ Cliente/, /Resumo/, /Último Movimento/]) {
+      expect(within(docs).queryByText(proibido)).toBeNull();
+    }
+    expect(within(docs).queryByRole("button", { name: /Editar/ })).toBeNull();
+  });
+
+  it("tocar no corpo do cartao (celular) tambem abre so os documentos", async () => {
     celular(true);
     render(<MesaDU processos={[du("1")]} assessores={[{ nome: "Cap Fulano", setor: "DU" }]}
       onEdit={vi.fn()} onDelete={vi.fn()} onMove={vi.fn()} onRedistribuir={vi.fn()} ehAdmin />);
     fireEvent.click(screen.getByRole("button", { name: "Abrir Cap Fulano" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Documentos" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("NUP-1"));
     const dialogos = await screen.findAllByRole("dialog");
-    const detalhes = dialogos[dialogos.length - 1];
-    expect(within(detalhes).getByText(/Enviados/)).toBeTruthy();
-    expect(within(detalhes).queryByRole("button", { name: /Editar/ })).toBeNull();
+    expect(within(dialogos[dialogos.length - 1]).getByRole("region", { name: "Enviados" })).toBeTruthy();
+  });
+
+  it("a janela do celular rola: usa bloco (nao grid) e tem overflow vertical", () => {
+    celular(true);
+    render(<MesaDU processos={[du("1")]} assessores={[{ nome: "Cap Fulano", setor: "DU" }]}
+      onEdit={vi.fn()} onDelete={vi.fn()} onMove={vi.fn()} onRedistribuir={vi.fn()} ehAdmin />);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Cap Fulano" }));
+    const classes = screen.getByRole("dialog").className.split(/\s+/);
+    // Em grid, o filho com overflow-hidden e esmagado na altura da tela e nada rola.
+    expect(classes).toContain("block");
+    expect(classes).not.toContain("grid");
+    expect(classes).toContain("overflow-y-auto");
   });
 
   it("desktop mantem Acao/Editar/Resumo no cartao", () => {

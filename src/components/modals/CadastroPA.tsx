@@ -24,6 +24,7 @@ import {
 } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import { BotaoGerarReferencia } from "@/components/modals/BotaoGerarReferencia";
+import { SecaoFormulario, CLASSE_RODAPE_FORMULARIO } from "./SecaoFormulario";
 import {
   DEFAULT_ASSUNTOS_PA_SINDICANCIA,
   normalizarAssuntosPA,
@@ -754,7 +755,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl w-[95vw] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-5xl max-h-[92dvh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{processo ? "Editar Processo PA" : "Cadastrar Processo PA"}</DialogTitle>
           <DialogDescription>
@@ -762,72 +763,75 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2 p-3 rounded-lg bg-purple-50 border border-purple-200">
-            <Label htmlFor="tipoPA" className="uppercase text-xs font-bold text-purple-900">Tipo de Procedimento (PA) *</Label>
-            <Select value={tipoPA} onValueChange={setTipoPA}>
-              <SelectTrigger id="tipoPA">
-                <SelectValue placeholder="Selecione..." />
-              </SelectTrigger>
-              <SelectContent>
-                {TIPOS_PA.map((tipo) => (
-                  <SelectItem key={tipo} value={tipo}>{tipo}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <SecaoFormulario titulo="Procedimento" className="border-purple-200 bg-purple-50">
+            <div className="space-y-2">
+              <Label htmlFor="tipoPA" className="uppercase text-xs font-bold text-purple-900">Tipo de Procedimento (PA) *</Label>
+              <Select value={tipoPA} onValueChange={setTipoPA}>
+                <SelectTrigger id="tipoPA">
+                  <SelectValue placeholder="Selecione..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIPOS_PA.map((tipo) => (
+                    <SelectItem key={tipo} value={tipo}>{tipo}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </SecaoFormulario>
 
           {/* V4.7: bloco "Fluxo de Sindicância" removido (campo legado fluxoIPM). */}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
-                <BotaoGerarReferencia setor="PA" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
+          <SecaoFormulario titulo="Identificação">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
+                  <BotaoGerarReferencia setor="PA" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
+                </div>
+                <Input id="numeroProcesso" value={numeroProcesso} onChange={(e) => setNumeroProcesso(e.target.value)} placeholder="Ex: Portaria Nr 12/2026" />
               </div>
-              <Input id="numeroProcesso" value={numeroProcesso} onChange={(e) => setNumeroProcesso(e.target.value)} placeholder="Ex: Portaria Nr 12/2026" />
+
+              <div className="space-y-2">
+                <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
+                <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
-              <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
-            </div>
-          </div>
-
-          {mostrarAssuntoSindicancia ? (
-            <>
+            {mostrarAssuntoSindicancia ? (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="assuntoSindicancia">Assunto da Sindicância *</Label>
+                  <Select value={assuntoSindicancia} onValueChange={setAssuntoSindicancia}>
+                    <SelectTrigger id="assuntoSindicancia">
+                      <SelectValue placeholder="Selecione..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {assuntosPASindicancia.map((ass) => (
+                        <SelectItem key={ass} value={ass}>{ass}</SelectItem>
+                      ))}
+                      {!!assuntoSindicancia && !assuntosPASindicancia.includes(assuntoSindicancia) && (
+                        <SelectItem value={assuntoSindicancia}>{assuntoSindicancia}</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="especificidades">Especificidades *</Label>
+                  <Textarea id="especificidades" value={especificidadesSindicancia} onChange={(e) => setEspecificidadesSindicancia(e.target.value)} rows={3} />
+                </div>
+              </>
+            ) : (
               <div className="space-y-2">
-                <Label htmlFor="assuntoSindicancia">Assunto da Sindicância *</Label>
-                <Select value={assuntoSindicancia} onValueChange={setAssuntoSindicancia}>
-                  <SelectTrigger id="assuntoSindicancia">
-                    <SelectValue placeholder="Selecione..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {assuntosPASindicancia.map((ass) => (
-                      <SelectItem key={ass} value={ass}>{ass}</SelectItem>
-                    ))}
-                    {!!assuntoSindicancia && !assuntosPASindicancia.includes(assuntoSindicancia) && (
-                      <SelectItem value={assuntoSindicancia}>{assuntoSindicancia}</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="assunto">Assunto *</Label>
+                <Input id="assunto" value={assunto} onChange={(e) => setAssunto(e.target.value)} placeholder="Descreva o assunto do processo" />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="especificidades">Especificidades *</Label>
-                <Textarea id="especificidades" value={especificidadesSindicancia} onChange={(e) => setEspecificidadesSindicancia(e.target.value)} rows={3} />
-              </div>
-            </>
-          ) : (
-            <div className="space-y-2">
-              <Label htmlFor="assunto">Assunto *</Label>
-              <Input id="assunto" value={assunto} onChange={(e) => setAssunto(e.target.value)} placeholder="Descreva o assunto do processo" />
-            </div>
-          )}
+            )}
+          </SecaoFormulario>
 
           {mostrarEncarregado && (
-            <div className="space-y-4 p-4 border rounded-lg bg-slate-50">
-              <h4 className="font-semibold text-sm">Encarregado</h4>
-              <div className="grid grid-cols-2 gap-4">
+            <SecaoFormulario titulo="Encarregado">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="postoEncarregado">Posto *</Label>
                   <Select value={postoEncarregado} onValueChange={setPostoEncarregado}>
@@ -844,13 +848,12 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
                   <Input id="nomeEncarregado" value={nomeEncarregado} onChange={(e) => setNomeEncarregado(e.target.value)} />
                 </div>
               </div>
-            </div>
+            </SecaoFormulario>
           )}
 
           {mostrarPresidenteConselho && (
-            <div className="space-y-4 p-4 border rounded-lg bg-slate-50">
-              <h4 className="font-semibold text-sm">Presidente do Conselho</h4>
-              <div className="grid grid-cols-2 gap-4">
+            <SecaoFormulario titulo="Presidente do Conselho">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="postoPresidenteConselho">Posto *</Label>
                   <Select value={postoEncarregado} onValueChange={setPostoEncarregado}>
@@ -866,31 +869,37 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
                   <Label htmlFor="nomePresidenteConselho">Nome *</Label>
                   <Input id="nomePresidenteConselho" value={nomeEncarregado} onChange={(e) => setNomeEncarregado(e.target.value)} />
                 </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="omPresidenteConselho">OM do Presidente *</Label>
+                  <Input id="omPresidenteConselho" value={omPresidenteConselho} onChange={(e) => setOmPresidenteConselho(e.target.value)} />
+                </div>
               </div>
+            </SecaoFormulario>
+          )}
+
+          <SecaoFormulario titulo="Datas e prazos">
+            <div className="space-y-2">
+              <Label htmlFor="dataEntrada" className="uppercase text-xs font-semibold">Data de Entrada *</Label>
+              <Input id="dataEntrada" type="date" value={dataEntrada} onChange={(e) => setDataEntrada(e.target.value)} className="sm:max-w-[50%]" />
+            </div>
+
+            {processo?.id && mostrarPrazoEProrrogacoes && (
               <div className="space-y-2">
-                <Label htmlFor="omPresidenteConselho">OM do Presidente *</Label>
-                <Input id="omPresidenteConselho" value={omPresidenteConselho} onChange={(e) => setOmPresidenteConselho(e.target.value)} />
+                <Label htmlFor="dataInicioPrazoPA" className="text-sm font-semibold text-sky-900">Data inicial da contagem do prazo</Label>
+                <Input id="dataInicioPrazoPA" type="date" value={dataInicioPrazoPA} onChange={(e) => setDataInicioPrazoPA(e.target.value)} className="sm:max-w-[50%]" />
               </div>
-            </div>
-          )}
+            )}
+          </SecaoFormulario>
 
           {processo?.id && mostrarPrazoEProrrogacoes && (
-            <div className="space-y-2 p-4 border rounded-lg bg-sky-50 border-sky-200">
-              <Label htmlFor="dataInicioPrazoPA" className="text-sm font-semibold text-sky-900">Data inicial da contagem do prazo</Label>
-              <Input id="dataInicioPrazoPA" type="date" value={dataInicioPrazoPA} onChange={(e) => setDataInicioPrazoPA(e.target.value)} />
-            </div>
-          )}
-
-          {processo?.id && mostrarPrazoEProrrogacoes && (
-            <div className="space-y-3 p-4 border rounded-lg bg-amber-50 border-amber-200">
-              <div className="flex items-center justify-between">
-                <h4 className="font-semibold text-sm text-amber-900">Prorrogações (editar início e fim)</h4>
+            <SecaoFormulario titulo="Prorrogações (editar início e fim)" className="border-amber-200 bg-amber-50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 {/* V9.31 — IPM só tem direito a 1 prorrogação regulamentar (a
                     do Cmt, com publicação, 20 dias) — uma 2ª só é possível
                     via diligências complementares (fluxo/portaria à parte),
                     não por aqui. */}
                 {tipoPA === "IPM" && prorrogacoesEditaveis.length >= 1 ? (
-                  <span className="text-[11px] text-amber-800 italic text-right max-w-[220px]">
+                  <span className="text-[11px] text-amber-800 italic">
                     IPM só tem direito a 1 prorrogação (Cmt). Diligências complementares seguem à parte.
                   </span>
                 ) : (
@@ -904,7 +913,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
                 <div className="space-y-3">
                   {prorrogacoesEditaveis.map((item, index) => (
                     <div key={`prorrogacao-edit-${index}`} className="rounded-md border border-amber-200 bg-white p-3 space-y-2">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div className="space-y-1">
                           <Label className="text-xs">Documento</Label>
                           <Input value={item.doc} onChange={(e) => atualizarProrrogacao(index, "doc", e.target.value)} />
@@ -914,7 +923,7 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
                           <Input type="number" min={0} value={item.dias} onChange={(e) => atualizarProrrogacao(index, "dias", e.target.value)} />
                         </div>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div className="space-y-1">
                           <Label className="text-xs">Início da prorrogação</Label>
                           <Input type="date" value={item.inicio} onChange={(e) => atualizarProrrogacao(index, "inicio", e.target.value)} />
@@ -931,26 +940,23 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
                   ))}
                 </div>
               )}
-            </div>
+            </SecaoFormulario>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor="dataEntrada" className="uppercase text-xs font-semibold">Data de Entrada *</Label>
-            <Input id="dataEntrada" type="date" value={dataEntrada} onChange={(e) => setDataEntrada(e.target.value)} />
-          </div>
+          <SecaoFormulario titulo="Observações">
+            <div className="space-y-2">
+              <Label className="uppercase text-xs font-semibold">Observações / Informações Iniciais</Label>
+              <RichTextEditor
+                value={observacoes}
+                onChange={setObservacoes}
+                minRows={3}
+              />
+            </div>
+          </SecaoFormulario>
 
-          <div className="space-y-2">
-            <Label className="uppercase text-xs font-semibold">Observações / Informações Iniciais</Label>
-            <RichTextEditor
-              value={observacoes}
-              onChange={setObservacoes}
-              minRows={3}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>Cancelar</Button>
-            <Button type="submit" disabled={loading}>{loading ? "Salvando..." : (processo ? "Atualizar" : "Salvar Processo")}</Button>
+          <DialogFooter className={CLASSE_RODAPE_FORMULARIO}>
+            <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)} disabled={loading}>Cancelar</Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={loading}>{loading ? "Salvando..." : (processo ? "Atualizar" : "Salvar Processo")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

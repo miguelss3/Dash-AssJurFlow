@@ -47,6 +47,8 @@ import type { SiteSettings } from "@/types/siteSettings";
 import { statusPrazo, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import { acrescentarParticipantes } from "@/lib/arquivamento";
 import { SeletorVisao, VisaoCelular, estaEmMoldura, useModoVisao } from "@/components/VisaoCelular";
+import { ResultadoBuscaMobile } from "@/components/ResultadoBuscaMobile";
+import { useEhCelular } from "@/hooks/useEhCelular";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
@@ -313,6 +315,7 @@ function Index() {
   // A visão de celular é só do dono (confirmado no servidor por useAuth) e só
   // fora da própria moldura.
   const [modoVisao, setModoVisao] = useModoVisao();
+  const ehCelular = useEhCelular();
   const podeVerVisaoCelular = ehAdminUniversal && !estaEmMoldura();
   // V4.3/V4.8 — equivalente a `ehAdminUniversal`, mas também vale para quem
   // está com o comando do DONO delegado especificamente (não o da Chefia
@@ -1677,6 +1680,18 @@ function Index() {
                 )}
               </div>
 
+              {/* Celular + busca: o painel some e ficam só os cartões achados (DU e PA). */}
+              {ehCelular && busca.trim().length > 0 ? (
+                <ResultadoBuscaMobile
+                  processos={filtrados}
+                  termo={busca}
+                  ehAdmin={ehAdmin}
+                  siteSettings={siteSettings}
+                  unreadProcessIds={processosNaoLidosIds}
+                  onReadProcess={marcarProcessoComoLido}
+                />
+              ) : (
+              <>
               {ehAdmin && (
                 <AlertaFeriasPendentes
                   itens={feriasPendentesItens}
@@ -1744,6 +1759,8 @@ function Index() {
                 onReadProcess={marcarProcessoComoLido}
                 bloqueiosFerias={bloqueiosFerias}
               />
+              </>
+              )}
             </>
           )}
 

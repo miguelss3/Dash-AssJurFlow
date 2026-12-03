@@ -43,6 +43,7 @@ import { contarReiteracoes, dataCurta, rotuloReiteracao, ultimaReiteracaoEnviada
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { gerarResumoDU } from "@/lib/resumoProcesso";
 import { DetalhesModalDU } from "./DetalhesModalDU";
+import { DocumentosProcessoModal } from "./DocumentosProcessoModal";
 import { ChatModal } from "./ChatModal";
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
@@ -122,6 +123,7 @@ const CardDUComponent = ({
 
   const [modalAcoesDU, setModalAcoesDU] = useState(false);
   const [modalDetalhes, setModalDetalhes] = useState(false);
+  const [modalDocumentos, setModalDocumentos] = useState(false);
   const [modalChat, setModalChat] = useState(false);
   const [alertExcluir, setAlertExcluir] = useState(false);
   const [modalReativar, setModalReativar] = useState(false);
@@ -243,7 +245,8 @@ const CardDUComponent = ({
         onClick={() => {
           if (!isBeingDragged && !isDragging) {
             marcarComoLido();
-            setModalDetalhes(true);
+            if (compacto) setModalDocumentos(true);
+            else setModalDetalhes(true);
           }
         }}
       >
@@ -360,7 +363,7 @@ const CardDUComponent = ({
                 size="sm"
                 variant="outline"
                 className="border-sky-300 text-sky-700 text-xs h-9"
-                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDetalhes(true); }}
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDocumentos(true); }}
               >
                 <FileText className="w-3 h-3 mr-1" /> Documentos
               </Button>
@@ -445,6 +448,7 @@ const CardDUComponent = ({
       </Suspense>
 
       {modalDetalhes && <DetalhesModalDU open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} somenteLeitura={compacto} />}
+      {modalDocumentos && <DocumentosProcessoModal open={modalDocumentos} onOpenChange={setModalDocumentos} processo={p} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
 
       {modalReativar && (

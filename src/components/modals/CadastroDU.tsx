@@ -15,6 +15,7 @@ import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
 import { BotaoGerarReferencia } from "@/components/modals/BotaoGerarReferencia";
 import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
+import { SecaoFormulario, CLASSE_RODAPE_FORMULARIO } from "./SecaoFormulario";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
   DEFAULT_ASSUNTOS_DU_PRINCIPAIS,
@@ -440,7 +441,7 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl max-h-[92dvh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{processo ? "Editar Processo DU" : "Cadastrar Processo DU"}</DialogTitle>
           <DialogDescription>
@@ -448,106 +449,116 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
-                  NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
-                </Label>
-                <BotaoGerarReferencia setor="DU" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <SecaoFormulario titulo="Identificação">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
+                    NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
+                  </Label>
+                  <BotaoGerarReferencia setor="DU" onGerar={setNumeroProcesso} valorAtual={numeroProcesso} disabled={loading} />
+                </div>
+                <Input
+                  id="numeroProcesso"
+                  value={numeroProcesso}
+                  onChange={(e) => setNumeroProcesso(e.target.value)}
+                  placeholder="Ex: 0001234-56... ou use “Gerar nº de referência”"
+                />
               </div>
-              <Input
-                id="numeroProcesso"
-                value={numeroProcesso}
-                onChange={(e) => setNumeroProcesso(e.target.value)}
-                placeholder="Ex: 0001234-56... ou use “Gerar nº de referência”"
-              />
-            </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
+                <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
+              </div>
+            </div>
+          </SecaoFormulario>
+
+          <SecaoFormulario titulo="Classificação">
             <div className="space-y-2">
-              <Label htmlFor="parte" className="uppercase text-xs font-semibold">Parte / Interessado *</Label>
-              <Input id="parte" value={parte} onChange={(e) => setParte(e.target.value.toUpperCase())} placeholder="Nome" className="uppercase" />
+              <Label htmlFor="assunto">Assunto *</Label>
+              <Select value={assunto} onValueChange={setAssunto}>
+                <SelectTrigger id="assunto">
+                  <SelectValue placeholder="Selecione o assunto principal" />
+                </SelectTrigger>
+                <SelectContent>
+                  {assuntosDUPrincipais.map((ass) => (
+                    <SelectItem key={ass} value={ass}>{ass}</SelectItem>
+                  ))}
+                  {!!assunto && !assuntosDUPrincipais.includes(assunto) && (
+                    <SelectItem value={assunto}>{assunto}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="assunto">Assunto *</Label>
-            <Select value={assunto} onValueChange={setAssunto}>
-              <SelectTrigger id="assunto">
-                <SelectValue placeholder="Selecione o assunto principal" />
-              </SelectTrigger>
-              <SelectContent>
-                {assuntosDUPrincipais.map((ass) => (
-                  <SelectItem key={ass} value={ass}>{ass}</SelectItem>
-                ))}
-                {!!assunto && !assuntosDUPrincipais.includes(assunto) && (
-                  <SelectItem value={assunto}>{assunto}</SelectItem>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="origemDU">Origem *</Label>
+                <Select value={origemDU} onValueChange={setOrigemDU}>
+                  <SelectTrigger id="origemDU">
+                    <SelectValue placeholder="Selecione..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {origensDUDocumentos.map((orig) => (
+                      <SelectItem key={orig} value={orig}>{orig}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="secaoDU">Seção</Label>
+                <Select value={secaoDU} onValueChange={setSecaoDU}>
+                  <SelectTrigger id="secaoDU">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {secoesDU.map((sec) => (
+                      <SelectItem key={sec} value={sec}>{sec}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2">
+              <Checkbox id="isMS" checked={isMS} onCheckedChange={(checked) => setIsMS(checked as boolean)} />
+              <Label htmlFor="isMS" className="font-normal cursor-pointer">É Mandado de Segurança / Urgente?</Label>
+            </div>
+          </SecaoFormulario>
+
+          <SecaoFormulario titulo="Datas e prazos">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="dataEntrada" className="uppercase text-xs font-semibold">Data de Entrada *</Label>
+                <Input id="dataEntrada" type="date" value={dataEntrada} onChange={(e) => setDataEntrada(e.target.value)} />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="prazoFatalDU">Prazo Fatal</Label>
+                <Input id="prazoFatalDU" type="date" value={prazoFatalDU} onChange={(e) => setPrazoFatalDU(e.target.value)} />
+                {prazoFatalDU.trim() && !ehDiaUtil(prazoFatalDU) && (
+                  <p className="text-[11px] font-semibold text-amber-700">
+                    ⚠️ Essa data cai num fim de semana ou feriado nacional.
+                  </p>
                 )}
-              </SelectContent>
-            </Select>
-          </div>
+              </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="origemDU">Origem *</Label>
-              <Select value={origemDU} onValueChange={setOrigemDU}>
-                <SelectTrigger id="origemDU">
-                  <SelectValue placeholder="Selecione..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {origensDUDocumentos.map((orig) => (
-                    <SelectItem key={orig} value={orig}>{orig}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="secaoDU">Seção</Label>
-              <Select value={secaoDU} onValueChange={setSecaoDU}>
-                <SelectTrigger id="secaoDU">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {secoesDU.map((sec) => (
-                    <SelectItem key={sec} value={sec}>{sec}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <Checkbox id="isMS" checked={isMS} onCheckedChange={(checked) => setIsMS(checked as boolean)} />
-            <Label htmlFor="isMS" className="font-normal cursor-pointer">É Mandado de Segurança / Urgente?</Label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="prazoInternoDU">Prazo Interno</Label>
-              <Input id="prazoInternoDU" type="date" value={prazoInternoDU} disabled className="disabled:opacity-100 disabled:cursor-not-allowed bg-muted" />
-              <p className="text-[11px] text-muted-foreground">
-                Calculado automaticamente: 2 dias antes do prazo fatal (ou o mesmo dia, se não houver folga),
-                recuando para o dia útil anterior se cair em fim de semana ou feriado nacional.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="prazoFatalDU">Prazo Fatal</Label>
-              <Input id="prazoFatalDU" type="date" value={prazoFatalDU} onChange={(e) => setPrazoFatalDU(e.target.value)} />
-              {prazoFatalDU.trim() && !ehDiaUtil(prazoFatalDU) && (
-                <p className="text-[11px] font-semibold text-amber-700">
-                  ⚠️ Essa data cai num fim de semana ou feriado nacional.
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="prazoInternoDU">Prazo Interno</Label>
+                <Input id="prazoInternoDU" type="date" value={prazoInternoDU} disabled className="disabled:opacity-100 disabled:cursor-not-allowed bg-muted sm:max-w-[50%]" />
+                <p className="text-[11px] text-muted-foreground">
+                  Calculado automaticamente: 2 dias antes do prazo fatal (ou o mesmo dia, se não houver folga),
+                  recuando para o dia útil anterior se cair em fim de semana ou feriado nacional.
                 </p>
-              )}
+              </div>
             </div>
-          </div>
+          </SecaoFormulario>
 
           {processo?.id && (
-            <div className="space-y-4 rounded-lg border border-sky-200 bg-sky-50 p-4">
-              <h4 className="text-sm font-semibold text-sky-900">Resultados DU</h4>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SecaoFormulario titulo="Resultados DU" className="border-sky-200 bg-sky-50">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="duDataPrazoFluxo">Data de prazo (fluxo)</Label>
                   <Input id="duDataPrazoFluxo" type="date" value={duDataPrazoFluxo} onChange={(e) => setDuDataPrazoFluxo(e.target.value)} />
@@ -561,9 +572,6 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
                   <Label htmlFor="duNumeroSaida">Nº envio/saída</Label>
                   <Input id="duNumeroSaida" value={duNumeroSaida} onChange={(e) => setDuNumeroSaida(e.target.value)} placeholder="Ex: DIEx 123/2026" />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="duNumeroRecebido">Nº documento recebido</Label>
                   <Input id="duNumeroRecebido" value={duNumeroRecebido} onChange={(e) => setDuNumeroRecebido(e.target.value)} placeholder="Ex: DIEx 456/2026" />
@@ -573,27 +581,24 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
                   <Input id="duNumeroDocFinal" value={duNumeroDocFinal} onChange={(e) => setDuNumeroDocFinal(e.target.value)} placeholder="Ex: Ofício 789/2026" />
                 </div>
               </div>
-            </div>
+            </SecaoFormulario>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor="dataEntrada" className="uppercase text-xs font-semibold">Data de Entrada *</Label>
-            <Input id="dataEntrada" type="date" value={dataEntrada} onChange={(e) => setDataEntrada(e.target.value)} />
-          </div>
+          <SecaoFormulario titulo="Observações">
+            <div className="space-y-2">
+              <Label className="uppercase text-xs font-semibold">Observações / Informações Iniciais</Label>
+              <RichTextEditor
+                value={observacoes}
+                onChange={setObservacoes}
+                placeholder="Detalhe aqui o caso específico do assunto DU selecionado..."
+                minRows={3}
+              />
+            </div>
+          </SecaoFormulario>
 
-          <div className="space-y-2">
-            <Label className="uppercase text-xs font-semibold">Observações / Informações Iniciais</Label>
-            <RichTextEditor
-              value={observacoes}
-              onChange={setObservacoes}
-              placeholder="Detalhe aqui o caso específico do assunto DU selecionado..."
-              minRows={3}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>Cancelar</Button>
-            <Button type="submit" disabled={loading}>{loading ? "Salvando..." : (processo ? "Atualizar" : "Salvar Processo")}</Button>
+          <DialogFooter className={CLASSE_RODAPE_FORMULARIO}>
+            <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)} disabled={loading}>Cancelar</Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={loading}>{loading ? "Salvando..." : (processo ? "Atualizar" : "Salvar Processo")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

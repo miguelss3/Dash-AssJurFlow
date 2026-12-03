@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import { authState } from "./fake";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -52,6 +52,15 @@ describe("Visão de celular (só Admin)", () => {
     expect(grupo).toBeTruthy();
     expect(screen.getByRole("radio", { name: /Web/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("radio", { name: /Celular/ }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("as abas DU/PA da chefia aparecem tambem no celular (nao ficam escondidas)", async () => {
+    authState.user = admin;
+    render(<Index />);
+    const abas = await screen.findByRole("tablist", { name: "Setor" });
+    expect(abas.className).not.toMatch(/\bhidden\b/);
+    expect(within(abas).getByRole("tab", { name: "DU" })).toBeTruthy();
+    expect(within(abas).getByRole("tab", { name: "PA" })).toBeTruthy();
   });
 
   it("Chefe Geral e assessor NÃO veem o seletor", async () => {

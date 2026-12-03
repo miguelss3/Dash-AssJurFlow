@@ -37,6 +37,7 @@ import { calcularFaixasProrrogacaoPA, calcularPrazoAssinaturaSolucao, formatarDa
 import { registrarErro } from "@/lib/errorLog";
 import { getBadgeSituacaoPA } from "@/lib/utils";
 import { DetalhesModalPA } from "./DetalhesModalPA";
+import { DocumentosProcessoModal } from "./DocumentosProcessoModal";
 import { ChatModal } from "./ChatModal";
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
@@ -201,6 +202,7 @@ const CardPAComponent = ({
 
   const [modalAcoesPA, setModalAcoesPA] = useState(false);
   const [modalDetalhes, setModalDetalhes] = useState(false);
+  const [modalDocumentos, setModalDocumentos] = useState(false);
   const [modalChat, setModalChat] = useState(false);
   const [alertExcluir, setAlertExcluir] = useState(false);
   const [modalReativar, setModalReativar] = useState(false);
@@ -498,7 +500,8 @@ const CardPAComponent = ({
         onClick={() => {
           if (!isBeingDragged && !isDragging) {
             marcarComoLido();
-            setModalDetalhes(true);
+            if (compacto) setModalDocumentos(true);
+            else setModalDetalhes(true);
           }
         }}
       >
@@ -687,7 +690,7 @@ const CardPAComponent = ({
                 size="sm"
                 variant="outline"
                 className="border-sky-300 text-sky-700 text-xs h-9"
-                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDetalhes(true); }}
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDocumentos(true); }}
               >
                 <FileText className="w-3 h-3 mr-1" /> Documentos
               </Button>
@@ -818,6 +821,7 @@ const CardPAComponent = ({
       </Suspense>
 
       {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} somenteLeitura={compacto} />}
+      {modalDocumentos && <DocumentosProcessoModal open={modalDocumentos} onOpenChange={setModalDocumentos} processo={p} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
 
       {modalNumeroIPM && (

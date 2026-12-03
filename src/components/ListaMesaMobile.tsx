@@ -104,7 +104,7 @@ export function ListaMesaMobile({ secoes }: Props) {
           // Janela em tela cheia: não há "fora" para tocar. Fechar só pelo X, e
           // nunca por toques em barras de rolagem ou em avisos que ficam por cima.
           onInteractOutside={(e) => e.preventDefault()}
-          className="top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto overscroll-contain rounded-none border-0 p-3 pt-10 sm:rounded-none"
+          className="block top-0 left-0 h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto overscroll-contain rounded-none border-0 p-3 pt-10 sm:rounded-none"
         >
           <DialogTitle className="sr-only">{aberta?.nome}</DialogTitle>
           <DialogDescription className="sr-only">Processos de {aberta?.nome}. Somente consulta e ações do cartão; sem arrastar.</DialogDescription>
