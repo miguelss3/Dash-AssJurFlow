@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { collection, getDocs, updateDoc, doc, deleteField, setDoc } from "firebase/firestore";
 import { updateEmail } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
@@ -79,7 +79,7 @@ interface GestaoEquipeProps {
 }
 
 export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: GestaoEquipeProps = {}) {
-  const { user: usuarioLogado } = useAuth();
+  const { user: usuarioLogado, ready } = useAuth();
   // V4.8 — "pode gerenciar a equipe" (cadastrar/editar/excluir) agora
   // também vale pro Chefe Geral da AssJur, não só o dono do site — mas só o
   // dono (ou quem está com o comando DELE delegado) pode mexer na conta
@@ -103,9 +103,47 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
     corCard: "",
   });
 
+  // A conta do dono do site (Admin Universal) só aparece para ele (ou para
+  // quem está com o comando DELE delegado): um Chefe Geral, nível abaixo, não
+  // enxerga nem lista essa conta. Filtro no render (e não na carga) para
+  // reagir quando o perfil de quem está logado termina de carregar.
+  const ehContaAdminUniversal = (u: Usuario) =>
+    isAdminUniversal(u) || String(u.cargo || "").trim().toUpperCase() === "ADMIN UNIVERSAL";
+  const ehContaDeQuemEstaLogado = (u: Usuario) =>
+    (!!usuarioLogado?.uid && (u.uid === usuarioLogado.uid || u.id === usuarioLogado.uid))
+    || (!!usuarioLogado?.email && String(u.email || "").trim().toLowerCase() === String(usuarioLogado.email).trim().toLowerCase());
+  const usuariosVisiveis = podeMexerNaContaDoDono
+    ? usuarios
+    : usuarios.filter((u) => ehContaDeQuemEstaLogado(u) || !ehContaAdminUniversal(u));
+
   useEffect(() => {
     carregarUsuarios();
   }, []);
+
+  // Limpeza do espelho `isAdminUniversal`: só existe UM Admin Universal (o
+  // dono). Quando quem está logado foi CONFIRMADO pelo servidor como o dono
+  // (ver useAuth), qualquer outro perfil que esteja com o campo verdadeiro
+  // (ex.: um Chefe Geral recém-criado) é rebaixado. Roda uma vez por perfil.
+  const limpezaAdminFeita = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!ready || !isAdminUniversal(usuarioLogado) || !usuarioLogado) return;
+    const meuUid = String(usuarioLogado.uid || "");
+    const meuEmail = String(usuarioLogado.email || "").trim().toLowerCase();
+    const ehMinhaConta = (u: Usuario) =>
+      (!!meuUid && (u.uid === meuUid || u.id === meuUid))
+      || (!!meuEmail && String(u.email || "").trim().toLowerCase() === meuEmail);
+
+    const indevidos = usuarios.filter(
+      (u) => u.isAdminUniversal === true && !ehMinhaConta(u) && !limpezaAdminFeita.current.has(u.id || ""),
+    );
+    if (indevidos.length === 0) return;
+    indevidos.forEach((u) => limpezaAdminFeita.current.add(u.id || ""));
+    void Promise.all(
+      indevidos.map((u) => updateDoc(doc(db, "usuarios", u.id as string), { isAdminUniversal: false }).catch(() => undefined)),
+    ).then(() => {
+      setUsuarios((atual) => atual.map((u) => (indevidos.some((i) => i.id === u.id) ? { ...u, isAdminUniversal: false } : u)));
+    });
+  }, [ready, usuarioLogado, usuarios]);
 
   async function carregarUsuarios() {
     try {
@@ -183,6 +221,14 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
 
     try {
       const agoraISO = new Date().toISOString();
+      // O Chefe Geral é chefe pelo setor (não há pergunta "É Chefe?" para ele);
+      // chefe de setor só existe em DU/PA. Não sobrescreve o cargo "Admin
+      // Universal" de uma conta que já o tenha.
+      const chefeGeralSelecionado = ehChefeGeral({ setor: formData.setor });
+      const chefeDeSetor = !chefeGeralSelecionado && formData.isChefe === "Sim";
+      const ehChefeFinal = chefeGeralSelecionado || chefeDeSetor;
+      const mantemCargoAdmin = String(editando?.cargo || "").trim().toUpperCase() === "ADMIN UNIVERSAL";
+      const rotuloCargo = chefeGeralSelecionado ? "Chefe Geral" : `Chefe ${formData.setor}`;
       const dadosUsuario: Partial<Usuario> = {
         posto: formData.posto,
         setor: formData.setor,
@@ -190,9 +236,11 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
         nomeGuerra: formData.nomeGuerra,
         telefone: formData.telefone,
         email: formData.email.trim().toLowerCase(),
-        isChefe: formData.isChefe === "Sim",
-        role: formData.isChefe === "Sim" ? `Chefe ${formData.setor}` : "ASSESSOR",
-        cargo: formData.isChefe === "Sim" ? `Chefe ${formData.setor}` : deleteField() as unknown as string,
+        isChefe: ehChefeFinal,
+        role: ehChefeFinal ? rotuloCargo : "ASSESSOR",
+        ...(mantemCargoAdmin
+          ? {}
+          : { cargo: ehChefeFinal ? rotuloCargo : (deleteField() as unknown as string) }),
         secao: formData.setor,
         ativo: true,
         atualizadoEm: agoraISO,
@@ -496,13 +544,17 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
             )}
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">É Chefe?</label>
-            <select value={formData.isChefe} onChange={(e) => setFormData({ ...formData, isChefe: e.target.value })} className="w-full border border-input rounded-xl p-2.5 text-sm outline-none bg-background">
-              <option value="Não">Não</option>
-              <option value="Sim">Sim</option>
-            </select>
-          </div>
+          {/* "É Chefe?" só faz sentido para DU/PA (Chefe de Setor). O Chefe
+              Geral da AssJur já é chefe pelo próprio setor. */}
+          {(formData.setor === "DU" || formData.setor === "PA") && (
+            <div>
+              <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">É Chefe?</label>
+              <select value={formData.isChefe} onChange={(e) => setFormData({ ...formData, isChefe: e.target.value })} className="w-full border border-input rounded-xl p-2.5 text-sm outline-none bg-background">
+                <option value="Não">Não</option>
+                <option value="Sim">Sim</option>
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-2">Cor de Destaque do Card</label>
@@ -525,7 +577,7 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
       {/* LISTAGEM BLINDADA CONTRA QUEDAS */}
       <div className={souAdminUniversal ? "xl:col-span-2 space-y-4" : "space-y-4"}>
         <div className="mb-4">
-          <h3 className="font-bold text-lg text-foreground">Integrantes Cadastrados ({usuarios.length})</h3>
+          <h3 className="font-bold text-lg text-foreground">Integrantes Cadastrados ({usuariosVisiveis.length})</h3>
           <p className="text-xs text-muted-foreground mt-1">Membros com permissões ativas no sistema.</p>
         </div>
 
@@ -534,13 +586,13 @@ export function GestaoEquipe({ ehAdminUniversalEfetivo, podeGerenciarEquipe }: G
             <p className="text-sm text-destructive font-bold">{erroCarregarUsuarios}</p>
             <p className="text-xs text-muted-foreground mt-2">Apenas chefias autorizadas ou administradores possuem credenciais de consulta a este painel.</p>
           </Card>
-        ) : usuarios.length === 0 ? (
+        ) : usuariosVisiveis.length === 0 ? (
           <Card className="p-12 text-center border-2 border-dashed">
             <p className="text-sm text-muted-foreground">Nenhum usuário cadastrado ainda ou buscando dados...</p>
           </Card>
         ) : (
           <div className="space-y-3">
-            {usuarios.map((usuario) => {
+            {usuariosVisiveis.map((usuario) => {
               const ehContaDoDono = isAdminUniversal(usuario);
               const contaProtegida = ehContaDoDono && !podeMexerNaContaDoDono;
               return (

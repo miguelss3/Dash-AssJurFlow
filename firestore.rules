@@ -441,6 +441,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Registro de números de referência gerados pelo sistema ("Ref. AAAA.DD.MM.NNNN"),
+    // únicos em TODO o sistema (DU e PA). O ID do documento é o próprio número:
+    // como update/delete são proibidos, um número já reservado nunca pode ser
+    // criado de novo — a reserva é atômica e vale entre setores. Só registra
+    // quem tem perfil cadastrado, em seu próprio nome, e fora do modo
+    // observador (comando delegado).
+    match /referencias/{referencia} {
+      allow get: if isSignedIn() && (hasUserProfileByUid() || isAdminUniversal());
+      allow create: if isSignedIn() &&
+        (hasUserProfileByUid() || isAdminUniversal()) &&
+        !souDelegadorEmObservacao() &&
+        request.resource.data.keys().hasOnly(['setor', 'criadoEm', 'criadoPorUid']) &&
+        request.resource.data.setor in ['DU', 'PA'] &&
+        request.resource.data.criadoPorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // V3.16 — Log de erros do sistema (ver src/lib/errorLog.ts). Qualquer
     // usuário autenticado pode registrar um erro da própria sessão (é só
     // diagnóstico, não dado de negócio) — só não pode gravar em nome de

@@ -13,6 +13,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { useComandoEfetivo } from "@/hooks/useComandoEfetivo";
 import { registrarErro } from "@/lib/errorLog";
+import { BotaoGerarReferencia } from "@/components/modals/BotaoGerarReferencia";
 import { calcularPrazoInternoDU, dataCivilAtual, ehDiaUtil, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import {
   DEFAULT_ORIGENS_DU_DOCUMENTOS,
@@ -450,14 +451,19 @@ export function CadastroDU({ open, onOpenChange, processo, onSuccess, siteSettin
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
-                NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
-              </Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">
+                  NUP / SAPIENS / Nº Documento{assunto !== "Requerimento EXTRAJUDICIAL" ? " *" : ""}
+                </Label>
+                {(!processo || !numeroProcesso.trim()) && (
+                  <BotaoGerarReferencia setor="DU" onGerar={setNumeroProcesso} disabled={loading} />
+                )}
+              </div>
               <Input
                 id="numeroProcesso"
                 value={numeroProcesso}
                 onChange={(e) => setNumeroProcesso(e.target.value)}
-                placeholder="Ex: 0001234-56..."
+                placeholder="Ex: 0001234-56... ou use “Gerar nº de referência”"
               />
             </div>
 

@@ -82,23 +82,42 @@ function mapAuthUserFromFirestore(data: Record<string, any>, fbUser: FirebaseUse
   };
 }
 
-// V9.y — Primeiro login após o deploy que introduziu esse campo: se o perfil
-// ainda não tem `isAdminUniversal`, tenta gravá-lo. A regra do Firestore só
-// deixa essa escrita passar para a conta que já é o Admin Universal de
-// verdade (checagem fixa no servidor, nunca exposta ao navegador) — para
-// qualquer outra conta a tentativa é rejeitada e simplesmente ignorada aqui.
-// Depois da primeira vez bem-sucedida, o campo já vem pronto do Firestore e
-// esse bloco nem roda de novo.
-async function garantirFlagAdminUniversal(
+// O campo `isAdminUniversal` do perfil é só um ESPELHO gravável (qualquer
+// chefe consegue, por qualquer falha de regra ou dado antigo, ficar com ele
+// verdadeiro) — nunca pode ser a fonte da verdade de quem é o dono do site.
+// A fonte da verdade é o servidor: `logsErro` só pode ser lido pelo Admin
+// Universal (ou por quem recebeu o comando DELE), conforme firestore.rules.
+// Ler um documento dali e ver se o servidor permite confirma a identidade
+// sem expor o e-mail do dono no código do navegador.
+//   true  → o servidor confirmou;  false → o servidor negou;
+//   null  → não deu para confirmar (rede/offline): mantém o que veio do perfil.
+async function confirmarAdminUniversalNoServidor(): Promise<boolean | null> {
+  try {
+    await getDoc(doc(db, "logsErro", "sonda"));
+    return true;
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    return code === "permission-denied" ? false : null;
+  }
+}
+
+// Alinha o espelho `isAdminUniversal` (no perfil e na sessão) com o que o
+// servidor confirmou: promove só quem o servidor confirmou e REBAIXA quem não
+// foi confirmado (ex.: um Chefe Geral que ficou com o campo verdadeiro).
+async function sincronizarFlagAdminUniversal(
   docRef: DocumentReference,
   dados: Record<string, any>,
 ): Promise<void> {
-  if (dados.isAdminUniversal === true) return;
+  const confirmado = await confirmarAdminUniversalNoServidor();
+  if (confirmado === null) return;
+  const valorSalvo = dados.isAdminUniversal === true;
+  dados.isAdminUniversal = confirmado;
+  if (valorSalvo === confirmado) return;
   try {
-    await updateDoc(docRef, { isAdminUniversal: true });
-    dados.isAdminUniversal = true;
+    await updateDoc(docRef, { isAdminUniversal: confirmado });
   } catch {
-    // Não é o Admin Universal — rejeitado pela regra do Firestore, como esperado.
+    // A regra pode recusar (ex.: perfil comum não grava no próprio doc). Tudo
+    // bem: a sessão já usa o valor confirmado pelo servidor.
   }
 }
 
@@ -108,7 +127,7 @@ async function carregarPerfilPrivado(fbUser: FirebaseUser): Promise<AuthUser | n
     const docDireto = await getDoc(docRefDireto);
     if (docDireto.exists()) {
       const dados = docDireto.data() as Record<string, any>;
-      await garantirFlagAdminUniversal(docRefDireto, dados);
+      await sincronizarFlagAdminUniversal(docRefDireto, dados);
       return mapAuthUserFromFirestore(dados, fbUser);
     }
 
@@ -118,7 +137,7 @@ async function carregarPerfilPrivado(fbUser: FirebaseUser): Promise<AuthUser | n
     if (!snapshotUid.empty) {
       const docSnap = snapshotUid.docs[0];
       const dados = docSnap.data() as Record<string, any>;
-      await garantirFlagAdminUniversal(docSnap.ref, dados);
+      await sincronizarFlagAdminUniversal(docSnap.ref, dados);
       return mapAuthUserFromFirestore(dados, fbUser);
     }
 
@@ -128,7 +147,7 @@ async function carregarPerfilPrivado(fbUser: FirebaseUser): Promise<AuthUser | n
       if (!snapshotEmail.empty) {
         const docSnap = snapshotEmail.docs[0];
         const dados = docSnap.data() as Record<string, any>;
-        await garantirFlagAdminUniversal(docSnap.ref, dados);
+        await sincronizarFlagAdminUniversal(docSnap.ref, dados);
         return mapAuthUserFromFirestore(dados, fbUser);
       }
     }
@@ -147,7 +166,7 @@ export function isAdmin(user: AuthUser | null): boolean {
   if (!user) return false;
 
   // Admin Universal: identificado pelo campo isAdminUniversal do próprio
-  // perfil (ver garantirFlagAdminUniversal/isAdminUniversal() abaixo) — não
+  // perfil (ver sincronizarFlagAdminUniversal/isAdminUniversal() abaixo) — não
   // por comparação de e-mail aqui no cliente.
   if (user.isAdminUniversal === true) {
     return true;
@@ -176,7 +195,7 @@ export function isAdmin(user: AuthUser | null): boolean {
  * funcionalidades. A identidade real (e-mail fixo) só existe no servidor
  * (firestore.rules/functions) — aqui só lemos o espelho `isAdminUniversal`
  * do perfil, que o próprio Firestore só deixa alguém gravar como true se
- * essa checagem do servidor já tiver passado (ver garantirFlagAdminUniversal).
+ * essa checagem do servidor já tiver passado (ver sincronizarFlagAdminUniversal).
  */
 export function isAdminUniversal(user: AuthUser | null): boolean {
   return !!user && user.isAdminUniversal === true;
@@ -322,3 +341,4 @@ export function useAuth() {
     firebaseUser 
   };
 }
+

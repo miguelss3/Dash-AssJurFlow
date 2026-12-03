@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { formatarData, diasRestantes, calcularPrazoInternoDU, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO, limparPrefixoDuplicado } from "@/components/modals/AcoesDUModalNovo/shared";
-import { contarReiteracoes, listaReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
+import { contarReiteracoes, listaReiteracoes, reconstruirReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 import { useEffect, useState } from "react";
@@ -236,6 +236,21 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
         return;
       }
 
+      // Etiqueta repetida (ex.: duas "1ª reiteração") deixaria a lista de
+      // reiterações ambígua.
+      const rotulosUsados = new Set<string>();
+      const rotuloRepetido = historicoLimpo.find((h) => {
+        if (!h.rotulo) return false;
+        if (rotulosUsados.has(h.rotulo)) return true;
+        rotulosUsados.add(h.rotulo);
+        return false;
+      });
+      if (rotuloRepetido) {
+        toast.error(`A etiqueta "${rotuloRepetido.rotulo}" está em mais de um envio. Use cada etiqueta uma só vez.`);
+        setSavingEnviados(false);
+        return;
+      }
+
       const ultimoEnviado =
         historicoLimpo.length > 0 ? historicoLimpo[historicoLimpo.length - 1].numero : "";
 
@@ -250,10 +265,18 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
       }
 
       const processoRef = doc(db, "processos", processo.id);
+      // As etiquetas dos envios alimentam a lista de reiterações (card e
+      // cabeçalhos), então ela é reconstruída a partir delas.
+      const listaReiteracoesNova = reconstruirReiteracoes(processo.pedidoSubsidios, historicoLimpo);
       await updateDoc(processoRef, sanitizarPatch({
         "pedidoSubsidios.numeroDocumentoDU": ultimoEnviado,
         "pedidoSubsidios.numeroDiex": ultimoEnviado,
         "pedidoSubsidios.numeroDiexHistorico": historicoLimpo,
+        "pedidoSubsidios.reiteracoesLista": listaReiteracoesNova,
+        "pedidoSubsidios.reiteracoes": Math.max(
+          Number(processo.pedidoSubsidios?.reiteracoes) || 0,
+          listaReiteracoesNova.length,
+        ),
         atualizadoEm: new Date().toISOString(),
       }));
       setEditandoEnviados(false);
@@ -329,7 +352,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
 
   const handleHistoricoChange = (
     index: number,
-    campo: "numero" | "dataEnvio" | "prazo",
+    campo: "numero" | "dataEnvio" | "prazo" | "rotulo",
     valor: string,
   ) => {
     setHistoricoEdit((atual) => {
@@ -342,6 +365,17 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
     setHistoricoEdit((atual) => [...atual, { numero: "", dataEnvio: dataCivilAtual(), prazo: "" }]);
   const removerItemHistorico = (index: number) =>
     setHistoricoEdit((atual) => atual.filter((_, i) => i !== index));
+
+  // Etiquetas de reiteração oferecidas: de 1ª até uma além do total atual
+  // (ou da maior já etiquetada), para dar para etiquetar a próxima também.
+  const maiorEtiquetaReiteracao = historicoEdit.reduce((maior, item) => {
+    const m = /^(\d+)ª reiteração$/i.exec(item.rotulo || "");
+    return m ? Math.max(maior, Number(m[1])) : maior;
+  }, 0);
+  const opcoesEtiquetaReiteracao = Array.from(
+    { length: Math.max(contarReiteracoes(processo.pedidoSubsidios), maiorEtiquetaReiteracao) + 1 },
+    (_, i) => i + 1,
+  );
 
   const pedido = processo.pedidoSubsidios;
   const respostaDU = processo.respostaDU;
@@ -531,6 +565,22 @@ export function DetalhesModalDU({ open, onOpenChange, processo }: DetalhesModalD
                                     placeholder="Ex: DIEx nº 123..."
                                     className="h-8 text-xs mt-0.5"
                                   />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Etiqueta</label>
+                                  <select
+                                    aria-label="Etiqueta do envio"
+                                    value={item.rotulo || ""}
+                                    onChange={(e) => handleHistoricoChange(idx, "rotulo", e.target.value)}
+                                    className="h-8 w-full text-xs mt-0.5 rounded-md border border-input bg-background px-2"
+                                  >
+                                    <option value="">(sem etiqueta)</option>
+                                    <option value="Pedido original">Pedido original</option>
+                                    {opcoesEtiquetaReiteracao.map((n) => (
+                                      <option key={n} value={rotuloReiteracao(n)}>{rotuloReiteracao(n)}</option>
+                                    ))}
+                                    <option value="Resposta definitiva">Resposta definitiva</option>
+                                  </select>
                                 </div>
                                 <div className="grid grid-cols-2 gap-3">
                                   <div>

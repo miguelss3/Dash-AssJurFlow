@@ -19,6 +19,8 @@ interface UsuarioLista {
   nomeGuerra?: string;
   email?: string;
   setor?: string;
+  cargo?: string;
+  isAdminUniversal?: boolean;
   ativo?: boolean;
 }
 
@@ -63,18 +65,23 @@ export function AjustesComando({ openComando, setOpenComando }: AjustesComandoPr
     return () => unsub();
   }, []);
 
-  const souDono = isAdminUniversal(user);
-  const souChefeGeral = ehChefeGeralSetor(user?.setor);
-  // Dono sempre prevalece quando as duas coisas forem verdade na mesma
-  // conta (ex.: o próprio dono também está com o setor "Chefe AsseApAssJur").
-  const papelTitular: PapelComando | null = souDono ? "DONO" : souChefeGeral ? "CHEFE_GERAL" : null;
-  const souTitular = !!papelTitular;
-
   const hoje = dataCivilAtual();
   // dataFim é exclusivo: o 1º dia de volta ao comando normal — mesma
   // convenção de [dataInicio, dataFim) usada em Férias de Militares.
   const comandoVigente = !!comando && hoje < comando.dataFim;
   const comandoEmCurso = comandoVigente && comando && hoje >= comando.dataInicio;
+
+  // O servidor confirma como "Admin Universal" também quem recebeu o comando
+  // do DONO (ele passa nas mesmas regras). Esse delegado NÃO é o titular do
+  // assento: não pode re-delegar nem revogar o comando do dono.
+  const souDelegadoDoDono =
+    comandoVigente && comando?.delegadoUid === user?.uid && comando?.papel === "DONO";
+  const souDono = isAdminUniversal(user) && !souDelegadoDoDono;
+  const souChefeGeral = ehChefeGeralSetor(user?.setor);
+  // Dono sempre prevalece quando as duas coisas forem verdade na mesma
+  // conta (ex.: o próprio dono também está com o setor "Chefe AsseApAssJur").
+  const papelTitular: PapelComando | null = souDono ? "DONO" : souChefeGeral ? "CHEFE_GERAL" : null;
+  const souTitular = !!papelTitular;
 
   // V4.9 — Quem RECEBEU um comando delegado também precisa enxergar esta
   // seção (pelo menos pra poder devolver o comando antes do prazo acabar,
@@ -228,6 +235,8 @@ export function AjustesComando({ openComando, setOpenComando }: AjustesComandoPr
                     <option value="">Selecionar...</option>
                     {usuarios
                       .filter((u) => (u.uid || u.id) !== user?.uid)
+                      // O Chefe Geral não vê a conta do dono do site na lista.
+                      .filter((u) => souDono || !(u.isAdminUniversal === true || String(u.cargo || "").trim().toUpperCase() === "ADMIN UNIVERSAL"))
                       .map((u) => (
                         <option key={u.id} value={u.uid || u.id}>
                           {nomeMilitarUsuario(u)}

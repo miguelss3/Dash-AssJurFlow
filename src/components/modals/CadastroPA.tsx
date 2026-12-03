@@ -23,6 +23,7 @@ import {
   validarProrrogacoesPA,
 } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
+import { BotaoGerarReferencia } from "@/components/modals/BotaoGerarReferencia";
 import {
   DEFAULT_ASSUNTOS_PA_SINDICANCIA,
   normalizarAssuntosPA,
@@ -140,7 +141,9 @@ const aceitaDiligencia = (tipo: string) => {
 const formatarPortaria = (valor: string) => {
   const texto = valor.trim();
   if (!texto) return "";
-  return /^portaria/i.test(texto) ? texto : `Portaria Nr ${texto}`;
+  // Referência gerada pelo sistema ("Ref. 2026.03.12. 0007") não é portaria:
+  // não ganha o prefixo "Portaria Nr".
+  return /^(portaria|ref\.)/i.test(texto) ? texto : `Portaria Nr ${texto}`;
 };
 
 export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettings }: CadastroPAProps) {
@@ -778,7 +781,12 @@ export function CadastroPA({ open, onOpenChange, processo, onSuccess, siteSettin
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="numeroProcesso" className="uppercase text-xs font-semibold">Número da Portaria / Ano *</Label>
+                {(!processo || !numeroProcesso.trim()) && (
+                  <BotaoGerarReferencia setor="PA" onGerar={setNumeroProcesso} disabled={loading} />
+                )}
+              </div>
               <Input id="numeroProcesso" value={numeroProcesso} onChange={(e) => setNumeroProcesso(e.target.value)} placeholder="Ex: Portaria Nr 12/2026" />
             </div>
 

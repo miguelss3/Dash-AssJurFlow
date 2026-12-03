@@ -129,6 +129,33 @@ export function registrarEnvio(pedido: PedidoBruto, envio: EnvioDU) {
   return { historico, lista, total, rotulo, ordem: pendente ? pendente.ordem : null };
 }
 
+// Reconstrói a lista de reiterações a partir das etiquetas dos envios
+// (usado quando alguém ajusta as etiquetas manualmente em Detalhes — caso de
+// processos anteriores às etiquetas). Preserva dados já existentes (ex.:
+// signatário) e as reiterações abertas ainda sem documento.
+export function reconstruirReiteracoes(
+  pedido: PedidoBruto,
+  historico: Array<{ numero: string; dataEnvio?: string; prazo?: string; rotulo?: string }>,
+): ReiteracaoDU[] {
+  const existentes = listaReiteracoes(pedido);
+  const porOrdem = new Map(existentes.map((r) => [r.ordem, r]));
+  const nova = new Map<number, ReiteracaoDU>();
+  for (const h of historico) {
+    const m = /^(\d+)ª reiteração$/i.exec(h.rotulo || "");
+    if (!m) continue;
+    const ordem = Number(m[1]);
+    nova.set(ordem, {
+      ...(porOrdem.get(ordem) || {}),
+      ordem,
+      numero: h.numero,
+      ...(h.dataEnvio ? { dataEnvio: h.dataEnvio } : {}),
+      ...(h.prazo ? { prazo: h.prazo } : {}),
+    });
+  }
+  for (const r of existentes) if (!nova.has(r.ordem) && !r.numero) nova.set(r.ordem, r);
+  return [...nova.values()].sort((a, b) => a.ordem - b.ordem);
+}
+
 // Último documento enviado (para o cabeçalho "último envio" na Chefia/SPED).
 export function ultimoEnvioHistorico(pedido: PedidoBruto): { numero: string; prazo?: string } | null {
   const historico = lerPedido(pedido).numeroDiexHistorico;

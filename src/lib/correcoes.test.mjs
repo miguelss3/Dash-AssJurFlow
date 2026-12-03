@@ -21,11 +21,18 @@ import {
   descartarReiteracaoPendente,
   listaReiteracoes,
   numeroJaEnviado,
+  reconstruirReiteracoes,
   reiteracaoPendente,
   registrarEnvio,
   ultimaReiteracaoEnviada,
   ultimoEnvioHistorico,
 } from "./reiteracoes.ts";
+import {
+  ehReferenciaGerada,
+  gerarReferenciaDisponivel,
+  montarReferencia,
+  prefixoReferenciaDoDia,
+} from "./referencia.ts";
 
 // ---------------------------------------------------------------- F1
 test("F1: aviso quando o prazo de resposta passa do fatal (15/12 × 20/12)", () => {
@@ -193,6 +200,58 @@ test("Envio com número repetido não duplica a linha do histórico", () => {
   const primeiro = registrarEnvio({}, { numero: "DIEx 1/2026", dataEnvio: "2026-12-01", acao: "DILIGENCIA" });
   const segundo = registrarEnvio({ numeroDiexHistorico: primeiro.historico }, { numero: "DIEx 1/2026", dataEnvio: "2026-12-02", acao: "DILIGENCIA" });
   assert.equal(segundo.historico.length, 1);
+});
+
+// ---------------------------------------------------------------- Referência gerada (DU/PA)
+test("Referência: formato Ref. AAAA.DD.MM.NNNN (3/dez/2026 → Ref. 2026.03.12.0007)", () => {
+  const data = new Date(2026, 11, 3);
+  assert.equal(prefixoReferenciaDoDia(data), "Ref. 2026.03.12.");
+  assert.equal(montarReferencia(7, data), "Ref. 2026.03.12.0007");
+  assert.equal(montarReferencia(6509, data), "Ref. 2026.03.12.6509");
+  assert.equal(montarReferencia(9999, new Date(2026, 0, 31)), "Ref. 2026.31.01.9999");
+  assert.equal(ehReferenciaGerada("Ref. 2026.03.12.0007"), true);
+  assert.equal(ehReferenciaGerada("Ref. 2026.03.12. 6509"), true, "formato antigo (com espaço) continua reconhecido");
+  assert.equal(ehReferenciaGerada("Portaria Nr 12/2026"), false);
+  assert.equal(ehReferenciaGerada("Ref. 2026.03.12.7"), false);
+});
+
+test("Referência: gerarReferenciaDisponivel pula as já existentes e desiste ao esgotar", async () => {
+  const data = new Date(2026, 11, 3);
+  const ocupadas = new Set(["Ref. 2026.03.12.0001", "Ref. 2026.03.12.0002"]);
+  const sorteios = [1, 2, 3];
+  const ref = await gerarReferenciaDisponivel(async (r) => ocupadas.has(r), { data, sortear: () => sorteios.shift() });
+  assert.equal(ref, "Ref. 2026.03.12.0003");
+  const nenhuma = await gerarReferenciaDisponivel(async () => true, { data, sortear: () => 1, tentativas: 3 });
+  assert.equal(nenhuma, null);
+});
+
+test("Referência: o sorteio padrão fica em 0001–9999", async () => {
+  for (let i = 0; i < 200; i++) {
+    const ref = await gerarReferenciaDisponivel(async () => false);
+    assert.match(ref, /^Ref\. \d{4}\.\d{2}\.\d{2}\.(?!0000)\d{4}$/);
+  }
+});
+
+// ---------------------------------------------------------------- Etiquetas manuais (card 1038397)
+test("Etiquetas manuais reconstroem a lista de reiterações (processo antigo)", () => {
+  const pedido = { reiteracoes: 2 }; // só contador legado
+  const lista = reconstruirReiteracoes(pedido, [
+    { numero: "Diex 3018", dataEnvio: "2026-07-06", rotulo: "Pedido original" },
+    { numero: "Ofício 1062", dataEnvio: "2026-08-11" },
+    { numero: "Diex 5202", dataEnvio: "2026-11-23", rotulo: "1ª reiteração" },
+    { numero: "Diex 5372", dataEnvio: "2026-12-03", prazo: "2026-12-07", rotulo: "2ª reiteração" },
+  ]);
+  assert.deepEqual(lista.map((r) => [r.ordem, r.numero]), [[1, "Diex 5202"], [2, "Diex 5372"]]);
+  assert.equal(ultimaReiteracaoEnviada({ reiteracoesLista: lista }).prazo, "2026-12-07");
+  assert.equal(contarReiteracoes({ ...pedido, reiteracoesLista: lista }), 2);
+});
+
+test("Etiquetas manuais preservam signatário e reiteração aberta sem documento", () => {
+  const pedido = { reiteracoesLista: [{ ordem: 1, numero: "A", assinadoPor: "cmt" }, { ordem: 2, iniciadaEm: "x" }] };
+  const lista = reconstruirReiteracoes(pedido, [{ numero: "A", dataEnvio: "2026-12-01", rotulo: "1ª reiteração" }]);
+  assert.equal(lista[0].assinadoPor, "cmt");
+  assert.equal(lista[1].ordem, 2);
+  assert.equal(lista[1].numero, undefined);
 });
 
 // ---------------------------------------------------------------- Revisão (achados 2, 6, 7, 8, 10)
