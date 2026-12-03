@@ -46,6 +46,7 @@ import type { Processo, StatusProcesso, FiltroPrazo } from "@/types/processo";
 import type { SiteSettings } from "@/types/siteSettings";
 import { statusPrazo, formatarData, montarPatchPrazoFatalDU } from "@/lib/prazo";
 import { acrescentarParticipantes } from "@/lib/arquivamento";
+import { SeletorVisao, VisaoCelular, estaEmMoldura, useModoVisao } from "@/components/VisaoCelular";
 import { exportResultadosBuscaPdf } from "@/lib/indicadoresPdf";
 import { registrarErro } from "@/lib/errorLog";
 import { toast } from "sonner";
@@ -309,6 +310,10 @@ function Index() {
   // Usuário logado (sem fallback fixo para evitar flicker visual no reload)
   const usuario = user ?? { posto: "", nome: "", role: "", setor: "" };
   const ehAdminUniversal = isAdminUniversal(user);
+  // A visão de celular é só do dono (confirmado no servidor por useAuth) e só
+  // fora da própria moldura.
+  const [modoVisao, setModoVisao] = useModoVisao();
+  const podeVerVisaoCelular = ehAdminUniversal && !estaEmMoldura();
   // V4.3/V4.8 — equivalente a `ehAdminUniversal`, mas também vale para quem
   // está com o comando do DONO delegado especificamente (não o da Chefia
   // Geral — ver souDelegadoComoDono acima). A própria delegação/revogação
@@ -1384,6 +1389,10 @@ function Index() {
     );
   }
 
+  if (podeVerVisaoCelular && modoVisao === "celular") {
+    return <VisaoCelular onChange={setModoVisao} />;
+  }
+
   return (
     <div className="min-h-screen bg-background">
       {/* ===================== SIDEBAR (estilo AssJur Flow) ===================== */}
@@ -1552,6 +1561,7 @@ function Index() {
             {ehAdminUniversal && <AssessoresTicker processos={processosParaDashboard} />}
 
             <div className="flex items-center gap-2 ml-auto shrink-0">
+              {podeVerVisaoCelular && <SeletorVisao modo={modoVisao} onChange={setModoVisao} />}
               <Button
                 onClick={() => handleAdd("novo")}
                 className="h-10 rounded-xl bg-primary text-primary-foreground hover:bg-primary-glow font-semibold px-4 shadow-md"
@@ -1638,7 +1648,7 @@ function Index() {
 
                 {/* Abas DU / PA — exclusivas da chefia (acesso a todos os processos) */}
                 {ehAdmin && (
-                  <div className="hidden sm:flex gap-1 shrink-0" role="tablist" aria-label="Setor">
+                  <div className="flex gap-1 shrink-0" role="tablist" aria-label="Setor">
                     <button
                       role="tab"
                       aria-selected={filtroTipo === "DU"}

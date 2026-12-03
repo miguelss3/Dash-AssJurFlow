@@ -65,9 +65,11 @@ interface Props {
    * handleRedistribuir, pra não depender só do chefe lembrar.
    */
   emFeriasAte?: string;
+  /** Versão de celular: grupo dentro de uma janela, em largura total e sem soltar cartões. */
+  emJanela?: boolean;
 }
 
-export function AssessorGroup({ responsavel, tipo, processos, processosPortariaAssinada = [], processosAguardandoAssinaturaSolucao = [], processosAtrasados = [], processosConcluidos = [], ehAdmin, onEdit, onDelete, onMove, onReativarProcesso, siteSettings, unreadProcessIds, onReadProcess, isWide = false, filtro, busca, mapaCoresAssessores = {}, vistaAssessor = false, apenasAbaConcluidos = false, ordenarColunaPorNumero = false, emFeriasAte, larguraFluida = false }: Props) {
+export function AssessorGroup({ responsavel, tipo, processos, processosPortariaAssinada = [], processosAguardandoAssinaturaSolucao = [], processosAtrasados = [], processosConcluidos = [], ehAdmin, onEdit, onDelete, onMove, onReativarProcesso, siteSettings, unreadProcessIds, onReadProcess, isWide = false, filtro, busca, mapaCoresAssessores = {}, vistaAssessor = false, apenasAbaConcluidos = false, ordenarColunaPorNumero = false, emFeriasAte, larguraFluida = false, emJanela = false }: Props) {
   const [aba, setAba] = useState<"portaria_assinada" | "andamento" | "solucao_parecer" | "atraso" | "assinando_solucao" | "concluidos">(apenasAbaConcluidos ? "concluidos" : "andamento");
   const corColuna = mapaCoresAssessores[(responsavel || "").trim()];
 
@@ -81,7 +83,7 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
 
   const { setNodeRef, isOver } = useDroppable({
     id: responsavel, // ID único para esta coluna (nome do assessor)
-    disabled: !!emFeriasAte,
+    disabled: !!emFeriasAte || emJanela,
   });
 
   const isDU = tipo === "DU";
@@ -401,9 +403,11 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
       ref={setNodeRef}
       style={corColuna && !emFeriasAte ? { borderTopColor: corColuna, borderTopWidth: "4px" } : undefined}
       className={`${
-        larguraFluida
-          ? "w-[88vw] sm:flex-1 sm:min-w-[240px]"
-          : `shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"}`
+        emJanela
+          ? "w-full"
+          : larguraFluida
+            ? "w-[88vw] sm:flex-1 sm:min-w-[240px]"
+            : `shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"}`
       } snap-start flex flex-col rounded-3xl bg-card border shadow-card overflow-hidden transition-all ${
         emFeriasAte
           ? "border-amber-400 border-2 bg-amber-50/40"
@@ -474,7 +478,7 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
       </div>
 
       {/* Lista */}
-      <div className="flex-1 p-3 space-y-2.5 min-h-[140px] max-h-[calc(100vh-22rem)] overflow-y-auto scrollbar-thin">
+      <div className={`flex-1 p-3 space-y-2.5 min-h-[140px] ${emJanela ? "" : "max-h-[calc(100vh-22rem)] overflow-y-auto scrollbar-thin"}`}>
         {processosDaAbaAtiva.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-border py-10 text-center text-xs text-muted-foreground/60 font-semibold">
             {abaAtiva === "andamento"

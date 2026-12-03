@@ -16,6 +16,8 @@ import { CardPA } from "./CardPA";
 import type { SiteSettings } from "@/types/siteSettings";
 import { DEFAULT_PA_EM_ANDAMENTO_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes } from "@/lib/prazo";
+import { useEhCelular } from "@/hooks/useEhCelular";
+import { ListaMesaMobile, type LinhaMesaMobile, type SecaoMesaMobile } from "./ListaMesaMobile";
 
 interface Props {
   processos: Processo[];
@@ -71,6 +73,7 @@ export function MesaPA({
   busca,
   bloqueiosFerias,
 }: Props) {
+  const ehCelular = useEhCelular();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeProcesso, setActiveProcesso] = useState<Processo | null>(null);
   const [responsaveisOtimizados, setResponsaveisOtimizados] = useState<Record<string, string>>({});
@@ -126,13 +129,13 @@ export function MesaPA({
     });
   }, [processos, responsaveisOtimizados]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    })
-  );
+  // No celular a mesa é uma lista: sem sensores, nenhum cartão pode ser arrastado.
+  const sensorPonteiro = useSensor(PointerSensor, {
+    activationConstraint: {
+      distance: 8,
+    },
+  });
+  const sensors = useSensors(...(ehCelular ? [] : [sensorPonteiro]));
 
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
@@ -605,9 +608,115 @@ export function MesaPA({
       && a.nome !== PA_COLUNA_AGUARDANDO_DISTRIBUICAO,
   );
 
+  type GrupoPA = (typeof grupos)[number];
+
+  const naoLidosPA = (listas: Processo[][]) =>
+    unreadProcessIds ? listas.flat().filter((p) => unreadProcessIds.has(p.id)).length : 0;
+
+  // Celular: o mesmo grupo da coluna, dentro de uma janela e sem arrastar.
+  const linhaEtapaMobile = (a: GrupoPA, ehDistribuicao: boolean): LinhaMesaMobile => {
+    const outros = a.nome === (paColunaLabelPorId.get("outros") || "📄 Outros Processos");
+    const ativos = a.itensAtivos.length + a.itensPortariaAssinada.length;
+    const contagens: LinhaMesaMobile["contagens"] = ehDistribuicao
+      ? [{ rotulo: "Em andamento", valor: a.itensAtivos.length }]
+      : outros
+        ? [{ rotulo: "Finalizados", valor: a.itensConcluidos.length }]
+        : [
+            { rotulo: "No prazo", valor: ativos },
+            ...(a.itensAtrasados.length > 0 ? [{ rotulo: "Vencidos", valor: a.itensAtrasados.length, alerta: true }] : []),
+            ...(a.itensAguardandoAssinaturaSolucao.length > 0
+              ? [{ rotulo: "P/ assinatura", valor: a.itensAguardandoAssinaturaSolucao.length }]
+              : []),
+            { rotulo: "Finalizados", valor: a.itensConcluidos.length },
+          ];
+    return {
+      chave: `etapa-${a.nome}`,
+      nome: a.nome,
+      tipo: "PA",
+      contagens,
+      naoLidos: naoLidosPA([a.itensAtivos, a.itensAtrasados, a.itensPortariaAssinada, a.itensAguardandoAssinaturaSolucao]),
+      cor: mapaCoresAssessores[a.nome],
+      emFeriasAte: bloqueiosFerias?.[a.nome],
+      conteudo: (
+        <AssessorGroup
+          responsavel={a.nome}
+          tipo="PA"
+          processos={a.itensAtivos}
+          processosPortariaAssinada={a.itensPortariaAssinada}
+          processosAguardandoAssinaturaSolucao={ehDistribuicao ? undefined : a.itensAguardandoAssinaturaSolucao}
+          processosAtrasados={a.itensAtrasados}
+          processosConcluidos={a.itensConcluidos}
+          apenasAbaConcluidos={!ehDistribuicao && outros}
+          ordenarColunaPorNumero={!ehDistribuicao && !outros}
+          ehAdmin={ehAdmin}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onMove={onMove}
+          onReativarProcesso={onReativarProcesso}
+          siteSettings={siteSettings}
+          unreadProcessIds={unreadProcessIds}
+          onReadProcess={onReadProcess}
+          mapaCoresAssessores={mapaCoresAssessores}
+          emFeriasAte={bloqueiosFerias?.[a.nome]}
+          filtro={filtro}
+          emJanela
+        />
+      ),
+    };
+  };
+
+  const linhaAssessorMobile = (a: GrupoPA): LinhaMesaMobile => ({
+    chave: `assessor-${a.nome}`,
+    nome: a.nome,
+    tipo: "PA",
+    contagens: [
+      { rotulo: "No prazo", valor: a.itensAssessorAtivosTotal.length },
+      ...(a.itensAssessorAtrasadosTotal.length > 0
+        ? [{ rotulo: "Vencidos", valor: a.itensAssessorAtrasadosTotal.length, alerta: true }]
+        : []),
+      { rotulo: "Finalizados", valor: a.itensAssessorConcluidosTotal.length },
+    ],
+    naoLidos: naoLidosPA([a.itensAssessorAtivosTotal, a.itensAssessorAtrasadosTotal]),
+    cor: mapaCoresAssessores[a.nome],
+    emFeriasAte: bloqueiosFerias?.[a.nome],
+    conteudo: (
+      <AssessorGroup
+        responsavel={a.nome}
+        tipo="PA"
+        processos={a.itensAssessorAtivosTotal}
+        processosPortariaAssinada={[]}
+        processosAtrasados={a.itensAssessorAtrasadosTotal}
+        processosConcluidos={a.itensAssessorConcluidosTotal}
+        vistaAssessor
+        ehAdmin={ehAdmin}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onMove={onMove}
+        onReativarProcesso={onReativarProcesso}
+        siteSettings={siteSettings}
+        unreadProcessIds={unreadProcessIds}
+        onReadProcess={onReadProcess}
+        mapaCoresAssessores={mapaCoresAssessores}
+        emFeriasAte={bloqueiosFerias?.[a.nome]}
+        filtro={filtro}
+        emJanela
+      />
+    ),
+  });
+
+  const secoesMobile: SecaoMesaMobile[] = [
+    {
+      titulo: "Etapas do fluxo",
+      linhas: [
+        ...colunasPAEmAndamento.map((a) => linhaEtapaMobile(a, false)),
+        ...(colunaPAAguardandoDistribuicao ? [linhaEtapaMobile(colunaPAAguardandoDistribuicao, true)] : []),
+      ],
+    },
+    { titulo: "Assessores", linhas: colunasPAAssessores.map(linhaAssessorMobile) },
+  ];
+
   return (
-    <DndContext
-      sensors={sensors}
+    <DndContext      sensors={sensors}
       collisionDetection={(args) => {
         const within = pointerWithin(args);
         return within.length > 0 ? within : closestCenter(args);
@@ -621,6 +730,9 @@ export function MesaPA({
             Assessores PA
           </span>
         </div>
+        {ehCelular ? (
+          <ListaMesaMobile secoes={secoesMobile} />
+        ) : (
         <div className="space-y-4">
           <div className="flex gap-4 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 snap-x snap-mandatory lg:snap-none scrollbar-thin">
             {colunasPAEmAndamento.map((a) => (
@@ -702,6 +814,7 @@ export function MesaPA({
             ))}
           </div>
         </div>
+        )}
       </section>
 
       <DragOverlay>

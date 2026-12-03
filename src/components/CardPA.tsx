@@ -88,6 +88,8 @@ interface CardPAProps {
    * aparece em "No Prazo"/"Em Atraso" (V9.11), mas ali é só leitura.
    */
   dentroDaMesaDoAssessor?: boolean;
+  /** Celular: cartão enxuto, só com Chat e Documentos (sem ações nem edição). */
+  compacto?: boolean;
 }
 
 const CardPAComponent = ({
@@ -105,6 +107,7 @@ const CardPAComponent = ({
   onMarcarComoLido,
   corDestaque,
   dentroDaMesaDoAssessor = false,
+  compacto = false,
 }: CardPAProps) => {
   const p = processo || pAntigo!;
   const { user } = useAuth();
@@ -491,7 +494,7 @@ const CardPAComponent = ({
         style={style}
         {...listeners}
         {...attributes}
-        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing bg-white border-l-purple-600 hover:shadow-md ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
+        className={`p-4 shadow-sm border-l-4 transition-all relative group ${compacto ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} bg-white border-l-purple-600 hover:shadow-md ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
         onClick={() => {
           if (!isBeingDragged && !isDragging) {
             marcarComoLido();
@@ -640,7 +643,7 @@ const CardPAComponent = ({
             </div>
           )}
 
-          {showActions && dentroDaMesaDoAssessor && p.situacaoFluxoPA === "FAZENDO_SOLUCAO" && (
+          {showActions && !compacto && dentroDaMesaDoAssessor && p.situacaoFluxoPA === "FAZENDO_SOLUCAO" && (
             <Button
               size="sm"
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 mt-1"
@@ -659,7 +662,7 @@ const CardPAComponent = ({
             </Button>
           )}
 
-          {showActions && dentroDaMesaDoAssessor && p.situacaoFluxoPA === "FAZENDO_SOLUCAO" && (
+          {showActions && !compacto && dentroDaMesaDoAssessor && p.situacaoFluxoPA === "FAZENDO_SOLUCAO" && (
             <Button
               size="sm"
               variant="outline"
@@ -670,7 +673,27 @@ const CardPAComponent = ({
             </Button>
           )}
 
-          {showActions && (() => {
+          {compacto && (
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-slate-300 text-slate-600 text-xs h-9"
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalChat(true); }}
+              >
+                <MessageSquare className="w-3 h-3 mr-1" /> Chat
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-sky-300 text-sky-700 text-xs h-9"
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDetalhes(true); }}
+              >
+                <FileText className="w-3 h-3 mr-1" /> Documentos
+              </Button>
+            </div>
+          )}
+          {showActions && !compacto && (() => {
             // V9.18 — "Ação" (modal completo do fluxo) some na Mesa do
             // Assessor: lá os atalhos dedicados (Enviar Solução/Devolver ao
             // Encarregado) já cobrem o que é preciso. Continua aparecendo
@@ -794,7 +817,7 @@ const CardPAComponent = ({
         })()}
       </Suspense>
 
-      {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} />}
+      {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} somenteLeitura={compacto} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
 
       {modalNumeroIPM && (

@@ -21,6 +21,8 @@ interface Props {
   isWide?: boolean;
   /** Ver mesma prop em AssessorGroup.tsx. */
   larguraFluida?: boolean;
+  /** Versão de celular: grupo dentro de uma janela, em largura total e sem soltar cartões. */
+  emJanela?: boolean;
 }
 
 export function ChefeGroup({
@@ -38,9 +40,11 @@ export function ChefeGroup({
   mapaCoresAssessores = {},
   isWide = false,
   larguraFluida = false,
+  emJanela = false,
 }: Props) {
   const { setNodeRef, isOver } = useDroppable({
     id: responsavel,
+    disabled: emJanela,
   });
 
   const isDU = tipo === "DU";
@@ -52,9 +56,11 @@ export function ChefeGroup({
     <div
       ref={setNodeRef}
       className={`${
-        larguraFluida
-          ? "w-[88vw] sm:flex-1 sm:min-w-[240px]"
-          : `shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"}`
+        emJanela
+          ? "w-full"
+          : larguraFluida
+            ? "w-[88vw] sm:flex-1 sm:min-w-[240px]"
+            : `shrink-0 w-[88vw] ${isWide ? "sm:w-[400px]" : "sm:w-[340px]"}`
       } snap-start flex flex-col rounded-3xl bg-card border shadow-card overflow-hidden transition-all ${
         isOver ? "border-amber-500 border-2 ring-2 ring-amber-200 scale-[1.02]" : "border-border"
       }`}
@@ -78,7 +84,7 @@ export function ChefeGroup({
         </div>
       </div>
 
-      <div className="flex-1 p-3 space-y-2.5 min-h-[140px] max-h-[calc(100vh-22rem)] overflow-y-auto scrollbar-thin">
+      <div className={`flex-1 p-3 space-y-2.5 min-h-[140px] ${emJanela ? "" : "max-h-[calc(100vh-22rem)] overflow-y-auto scrollbar-thin"}`}>
         {processos.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-border py-10 text-center text-xs text-muted-foreground/60 font-semibold">
             Sem processos na mesa

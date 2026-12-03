@@ -19,6 +19,8 @@ import { DEFAULT_DU_BOARD_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes, statusPrazo } from "@/lib/prazo";
 import { toast } from "sonner";
 import { etapaFluxoDU } from "./modals/AcoesDUModalNovo/shared";
+import { useEhCelular } from "@/hooks/useEhCelular";
+import { ListaMesaMobile, type LinhaMesaMobile, type SecaoMesaMobile } from "./ListaMesaMobile";
 
 interface Props {
   processos: Processo[];
@@ -58,6 +60,7 @@ export function MesaDU({
   busca,
   bloqueiosFerias,
 }: Props) {
+  const ehCelular = useEhCelular();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeProcesso, setActiveProcesso] = useState<Processo | null>(null);
   const [responsaveisOtimizados, setResponsaveisOtimizados] = useState<Record<string, string>>({});
@@ -109,13 +112,13 @@ export function MesaDU({
     });
   }, [processos, responsaveisOtimizados]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    })
-  );
+  // No celular a mesa é uma lista: sem sensores, nenhum cartão pode ser arrastado.
+  const sensorPonteiro = useSensor(PointerSensor, {
+    activationConstraint: {
+      distance: 8,
+    },
+  });
+  const sensors = useSensors(...(ehCelular ? [] : [sensorPonteiro]));
 
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
@@ -466,9 +469,90 @@ export function MesaDU({
       && a.nome !== duColunaAguardandoDistribuicao,
   );
 
+  const contarNaoLidos = (a: (typeof grupos)[number]) =>
+    unreadProcessIds
+      ? [...a.itensAtivos, ...a.itensAtrasados, ...a.itensPortariaAssinada].filter((p) => unreadProcessIds.has(p.id)).length
+      : 0;
+
+  // Celular: o mesmo grupo da coluna, mas dentro de uma janela e sem arrastar.
+  const conteudoGrupoMobile = (a: (typeof grupos)[number]) =>
+    a.nome === "MESA DO CHEFE" ? (
+      <ChefeGroup
+        responsavel={a.nome}
+        tipo="DU"
+        processos={[...a.itensAtivos, ...a.itensAtrasados, ...a.itensConcluidos, ...a.itensPortariaAssinada]}
+        ehAdmin={ehAdmin}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onMove={onMove}
+        onReativarProcesso={onReativarProcesso}
+        siteSettings={siteSettings}
+        unreadProcessIds={unreadProcessIds}
+        onReadProcess={onReadProcess}
+        mapaCoresAssessores={mapaCoresAssessores}
+        emJanela
+      />
+    ) : (
+      <AssessorGroup
+        responsavel={a.nome}
+        tipo="DU"
+        processos={a.itensAtivos}
+        processosPortariaAssinada={a.itensPortariaAssinada}
+        processosAtrasados={a.itensAtrasados}
+        processosConcluidos={a.itensConcluidos}
+        ehAdmin={ehAdmin}
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onMove={onMove}
+        onReativarProcesso={onReativarProcesso}
+        siteSettings={siteSettings}
+        unreadProcessIds={unreadProcessIds}
+        onReadProcess={onReadProcess}
+        filtro={filtro}
+        busca={busca}
+        mapaCoresAssessores={mapaCoresAssessores}
+        emFeriasAte={bloqueiosFerias?.[a.nome]}
+        emJanela
+      />
+    );
+
+  const linhaMobile = (a: (typeof grupos)[number]): LinhaMesaMobile => {
+    const ehChefe = a.nome === "MESA DO CHEFE";
+    const ehEtapaSimples = a.nome === duColunaAguardandoAssinatura || a.nome === duColunaAguardandoDistribuicao;
+    const ehResposta = a.nome === duColunaAguardandoResposta;
+    const contagens: LinhaMesaMobile["contagens"] = ehChefe
+      ? [{ rotulo: "Entrada", valor: a.itensAtivos.length + a.itensAtrasados.length + a.itensPortariaAssinada.length }]
+      : ehEtapaSimples
+        ? [{ rotulo: "Em andamento", valor: a.itensAtivos.length }]
+        : ehResposta
+          ? [
+              { rotulo: "No prazo", valor: a.itensAtivos.length },
+              { rotulo: "Vencidos", valor: a.itensAtrasados.length, alerta: true },
+            ]
+          : [
+              { rotulo: "No prazo", valor: a.itensAtivos.length + a.itensPortariaAssinada.length },
+              ...(a.itensAtrasados.length > 0 ? [{ rotulo: "Vencidos", valor: a.itensAtrasados.length, alerta: true }] : []),
+              { rotulo: "Finalizados", valor: a.itensConcluidos.length },
+            ];
+    return {
+      chave: a.nome,
+      nome: a.nome,
+      tipo: "DU",
+      contagens,
+      naoLidos: contarNaoLidos(a),
+      cor: mapaCoresAssessores[a.nome],
+      emFeriasAte: bloqueiosFerias?.[a.nome],
+      conteudo: conteudoGrupoMobile(a),
+    };
+  };
+
+  const secoesMobile: SecaoMesaMobile[] = [
+    { titulo: "Etapas do fluxo", linhas: colunasDUFixas.map(linhaMobile) },
+    { titulo: "Assessores", linhas: colunasDUAssessores.map(linhaMobile) },
+  ];
+
   return (
-    <DndContext
-      sensors={sensors}
+    <DndContext      sensors={sensors}
       collisionDetection={(args) => {
         const within = pointerWithin(args);
         return within.length > 0 ? within : closestCenter(args);
@@ -482,6 +566,9 @@ export function MesaDU({
             Assessores DU
           </span>
         </div>
+        {ehCelular ? (
+          <ListaMesaMobile secoes={secoesMobile} />
+        ) : (
         <div className="space-y-4">
           <div className="flex gap-4 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 snap-x snap-mandatory lg:snap-none scrollbar-thin">
             {colunasDUFixas.map((a) =>
@@ -588,6 +675,7 @@ export function MesaDU({
             )}
           </div>
         </div>
+        )}
       </section>
 
       <DragOverlay>

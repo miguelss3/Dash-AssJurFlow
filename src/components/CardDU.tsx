@@ -20,6 +20,7 @@ import {
 import {
   FileEdit,
   MessageSquare,
+  FileText,
   Trash2,
   Send,
   RotateCcw,
@@ -67,6 +68,8 @@ interface CardDUProps {
   corDestaque?: string;
   /** V9.15 — não usado em CardDU; aceito só para compat com CardComponente (AssessorGroup). */
   dentroDaMesaDoAssessor?: boolean;
+  /** Celular: cartão enxuto, só com Chat e Documentos (sem ações, edição nem resumo). */
+  compacto?: boolean;
 }
 
 const CardDUComponent = ({
@@ -83,6 +86,7 @@ const CardDUComponent = ({
   naoLido = false,
   onMarcarComoLido,
   corDestaque,
+  compacto = false,
 }: CardDUProps) => {
   const p = processo || pAntigo!;
   const { user } = useAuth();
@@ -235,7 +239,7 @@ const CardDUComponent = ({
         style={style}
         {...listeners}
         {...attributes}
-        className={`p-4 shadow-sm border-l-4 transition-all relative group cursor-grab active:cursor-grabbing min-w-0 max-w-full ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
+        className={`p-4 shadow-sm border-l-4 transition-all relative group ${compacto ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} min-w-0 max-w-full ${p.isMS ? "bg-red-50 border-red-200 border-l-red-600 hover:shadow-lg" : "bg-white border-l-sky-600 hover:shadow-md"} ${isBeingDragged ? "opacity-30 scale-95" : ""} ${naoLido ? "font-bold" : ""}`}
         onClick={() => {
           if (!isBeingDragged && !isDragging) {
             marcarComoLido();
@@ -334,14 +338,35 @@ const CardDUComponent = ({
             )}
           </div>
 
-          <div className="rounded-lg border border-sky-100 bg-sky-50/60 px-3 py-2">
-            <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-sky-700 mb-1">
-              <Sparkles className="w-3 h-3" /> Resumo
+          {!compacto && (
+            <div className="rounded-lg border border-sky-100 bg-sky-50/60 px-3 py-2">
+              <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-sky-700 mb-1">
+                <Sparkles className="w-3 h-3" /> Resumo
+              </div>
+              <div className="text-[11px] text-slate-600 leading-snug break-words">{gerarResumoDU(p)}</div>
             </div>
-            <div className="text-[11px] text-slate-600 leading-snug break-words">{gerarResumoDU(p)}</div>
-          </div>
-
-          {showActions && (
+          )}
+          {compacto && (
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-slate-300 text-slate-600 text-xs h-9"
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalChat(true); }}
+              >
+                <MessageSquare className="w-3 h-3 mr-1" /> Chat
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-sky-300 text-sky-700 text-xs h-9"
+                onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalDetalhes(true); }}
+              >
+                <FileText className="w-3 h-3 mr-1" /> Documentos
+              </Button>
+            </div>
+          )}
+          {showActions && !compacto && (
             <div className="space-y-2 mt-3 pt-3 border-t border-slate-100">
               <div className="grid grid-cols-3 gap-2">
                 <Button
@@ -419,7 +444,7 @@ const CardDUComponent = ({
         {modalAcoesDU && <AcoesDUModalNovo open={modalAcoesDU} onOpenChange={setModalAcoesDU} processoId={p.id} numeroProcesso={p.numero} onSuccess={() => {}} />}
       </Suspense>
 
-      {modalDetalhes && <DetalhesModalDU open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} />}
+      {modalDetalhes && <DetalhesModalDU open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} somenteLeitura={compacto} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
 
       {modalReativar && (
