@@ -955,6 +955,7 @@ function Index() {
           patchProcesso.pedidoSubsidios = {
             ...(processo.pedidoSubsidios || {}),
             situacaoFluxo: retrocessoFluxo,
+            assinaturaPendentePorDecurso: false,
             // V4.13 — Drag-and-drop no Kanban (Mesa DU) força o retorno a
             // MESA_ASSESSOR sem passar pelos handlers do modal, que já
             // limpavam o DIEx/Ofício externo da rodada anterior. Sem isso,
@@ -1318,6 +1319,7 @@ function Index() {
         patch.pedidoSubsidios = {
           ...(processo.pedidoSubsidios || {}),
           situacaoFluxo: "MESA_ASSESSOR",
+          assinaturaPendentePorDecurso: false,
           numeroDocumentoDU: "",
           numeroDiex: "",
           numeroSaida: "",

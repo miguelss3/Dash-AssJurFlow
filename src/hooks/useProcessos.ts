@@ -800,6 +800,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
             + "Processo devolvido automaticamente para a mesa do assessor.";
           await updateDoc(doc(db, "processos", p.id), {
             "pedidoSubsidios.situacaoFluxo": "MESA_ASSESSOR",
+            "pedidoSubsidios.assinaturaPendentePorDecurso": true,
             status: "Mesa do Assessor",
             descricao: msgSistema,
             atualizadoEm: Timestamp.now(),

@@ -94,6 +94,7 @@ export function AcoesDUModalNovo({
 
   // ---------------- Estado mínimo do V2.1 ----------------
   const [situacaoFluxo, setSituacaoFluxo] = useState<SituacaoFluxoDU>("MESA_ASSESSOR");
+  const [assinaturaPendenteDecurso, setAssinaturaPendenteDecurso] = useState(false);
   const [acaoPrincipal, setAcaoPrincipal] = useState<AcaoPrincipal>("DILIGENCIA");
   const [assinaturaDestino, setAssinaturaDestino] = useState<AssinaturaDestino>("chefe");
   const [dataPrazo, setDataPrazo] = useState("");
@@ -170,6 +171,12 @@ export function AcoesDUModalNovo({
       if (!snap.exists()) return;
       const data = snap.data();
       const pedido = data?.pedidoSubsidios || {};
+      // Documento devolvido por decurso: o processo está na mesa do assessor,
+      // mas a ação pendente continua sendo registrar a assinatura — o modal
+      // se comporta como na etapa "Aguardando Assinatura".
+      const pendentePorDecurso =
+        pedido?.assinaturaPendentePorDecurso === true
+        && normalizeSituacao(pedido?.situacaoFluxo) === "MESA_ASSESSOR";
 
       // Mesmo critério de conclusão usado no resto do app (Estatisticas/
       // indicadoresPdf): `status === "concluido"` sozinho não pega
@@ -195,7 +202,8 @@ export function AcoesDUModalNovo({
           : "",
       );
 
-      setSituacaoFluxo(normalizeSituacao(pedido?.situacaoFluxo));
+      setSituacaoFluxo(pendentePorDecurso ? "AGUARDANDO_ASSINATURA" : normalizeSituacao(pedido?.situacaoFluxo));
+      setAssinaturaPendenteDecurso(pendentePorDecurso);
       setAcaoPrincipal((pedido?.acaoPrincipal as AcaoPrincipal) || "DILIGENCIA");
       const dataPrazoCarregada = (pedido?.dataPrazo || pedido?.prazoResposta || "").toString();
       setDataPrazo(dataPrazoCarregada);
@@ -242,7 +250,8 @@ export function AcoesDUModalNovo({
       // pré-preenchidos. Ficam disponíveis só no banner de reiteração.
       const situacaoCarregada = normalizeSituacao(pedido?.situacaoFluxo);
       const documentoAindaNaoGerado =
-        situacaoCarregada === "MESA_ASSESSOR" || situacaoCarregada === "CHEFIA_DILIGENCIA";
+        !pendentePorDecurso
+        && (situacaoCarregada === "MESA_ASSESSOR" || situacaoCarregada === "CHEFIA_DILIGENCIA");
       setNumeroDocumentoDU(
         documentoAindaNaoGerado
           ? ""
@@ -322,6 +331,7 @@ export function AcoesDUModalNovo({
     // processo anterior — incluindo campos como número de ofício que ainda
     // não existem para o processo recém-aberto.
     setSituacaoFluxo("MESA_ASSESSOR");
+    setAssinaturaPendenteDecurso(false);
     setAcaoPrincipal("DILIGENCIA");
     setAssinaturaDestino("chefe");
     setDataPrazo("");
@@ -510,6 +520,7 @@ export function AcoesDUModalNovo({
       // recursivamente undefined → null nos objetos que serão gravados.
       const pedidoSubsidiosPatch = sanitizar({
         ...pedidoAtual,
+        assinaturaPendentePorDecurso: false,
         acaoPrincipal: acaoEfetiva,
         assinaturaDestino: destinoEfetivo,
         dataPrazo: prazoEfetivo,
@@ -680,6 +691,7 @@ export function AcoesDUModalNovo({
 
       const patchPedidoSubsidios = {
         ...pedidoAtual,
+        assinaturaPendentePorDecurso: false,
         situacaoFluxo: "FINALIZADO",
         numeroDiexHistorico,
         reiteracoesLista,
@@ -722,11 +734,14 @@ export function AcoesDUModalNovo({
   // colunas de Assinatura/Resposta), então o cabeçalho segue a mesma regra.
   const cabecalhoSituacao = useMemo(() => {
     if (processoConcluido) return "Finalizado";
+    if (assinaturaPendenteDecurso && situacaoFluxo === "AGUARDANDO_ASSINATURA") {
+      return "Mesa do Assessor — assinatura pendente (devolvido por decurso de prazo)";
+    }
     if (!temResponsavel && (situacaoFluxo === "MESA_ASSESSOR" || situacaoFluxo === "CHEFIA_DILIGENCIA")) {
       return "Aguardando Distribuição";
     }
     return LABEL_SITUACAO[situacaoFluxo];
-  }, [situacaoFluxo, processoConcluido, temResponsavel]);
+  }, [situacaoFluxo, processoConcluido, temResponsavel, assinaturaPendenteDecurso]);
 
   // ---------------- V2.7 — Handler Universal "Despachar / Encaminhar" ----------------
   // Roteia a transição com base em (situacaoFluxo, papel, signatário). Mantém

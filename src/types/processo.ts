@@ -131,6 +131,10 @@ export interface PedidoSubsidios {
   numeroDiexExterno?: string;
   numeroOficioExterno?: string;
   situacaoFluxo?: string;
+  // Documento devolvido à mesa do assessor por decurso de prazo em "Aguardando
+  // Assinatura": falta registrar a assinatura. Enquanto true, o processo fica
+  // na mesa do assessor com as ações da etapa de assinatura; some ao registrar.
+  assinaturaPendentePorDecurso?: boolean;
   solicitadoEm?: string;
   solicitadoPorNome?: string;
   assinaturaChefiaEm?: string;

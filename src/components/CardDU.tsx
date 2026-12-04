@@ -281,6 +281,11 @@ const CardDUComponent = ({
               ) : badgeAcaoChefia ? (
                 <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-700 bg-amber-50">{badgeAcaoChefia}</Badge>
               ) : null}
+              {situacaoSubsidio === "MESA_ASSESSOR" && p.pedidoSubsidios?.assinaturaPendentePorDecurso === true && p.status !== "concluido" && (
+                <Badge variant="outline" className="text-[10px] h-5 border-rose-300 text-rose-700 bg-rose-50" title="Voltou de Aguardando Assinatura por decurso de prazo: falta registrar a assinatura.">
+                  Assinatura pendente (decurso)
+                </Badge>
+              )}
               {totalReiteracoes > 0 && (
                 <Badge variant="outline" className="text-[10px] h-5 border-indigo-300 text-indigo-700 bg-indigo-50">Reiterações: {totalReiteracoes}</Badge>
               )}
@@ -544,6 +549,7 @@ export const CardDU = memo(CardDUComponent, (prevProps, nextProps) => {
     && pPrev.isMS === pNext.isMS
     && pPrev.atualizadoEm === pNext.atualizadoEm
     && (psPrev?.situacaoFluxo ?? null) === (psNext?.situacaoFluxo ?? null)
+    && (psPrev?.assinaturaPendentePorDecurso ?? false) === (psNext?.assinaturaPendentePorDecurso ?? false)
     && (psPrev?.reiteracoes ?? null) === (psNext?.reiteracoes ?? null)
     && (psPrev?.reiteracoesLista?.length ?? 0) === (psNext?.reiteracoesLista?.length ?? 0)
     && ultimaReiteracaoEnviada(psPrev)?.numero === ultimaReiteracaoEnviada(psNext)?.numero
