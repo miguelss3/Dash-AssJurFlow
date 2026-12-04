@@ -237,20 +237,28 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
       // carregamento indefinidamente.
       gateTimeoutId = setTimeout(abrirGate, 8000);
 
+      // As distribuições legadas não mudam durante a sessão: cada processo é
+      // consultado uma única vez. Antes, TODO snapshot (inclusive o eco de uma
+      // escrita local) esperava um getDocs ao servidor antes de atualizar a
+      // tela, e dois merges em voo podiam terminar fora de ordem, deixando a
+      // lista desatualizada até um reload.
+      const responsaveisPorProcesso = new Map<string, string>();
+      const processosJaConsultados = new Set<string>();
+      let sequenciaMerge = 0;
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const carregarResponsaveisLegado = async (processosAtuais: any[]) => {
         const processosPendentes = processosAtuais.filter((procData) => {
           const setorCanonico = normalizarSetor(procData.setor || procData.tipo);
           const responsavelAtual = String(procData.responsavel || "").trim();
-          return setorCanonico === "PA" && !responsavelAtual;
+          return setorCanonico === "PA" && !responsavelAtual && !processosJaConsultados.has(String(procData.id));
         });
 
         if (processosPendentes.length === 0) {
-          return new Map<string, string>();
+          return responsaveisPorProcesso;
         }
 
         const distribuicoesRef = collection(db, "distribuicoes");
-        const responsaveisPorProcesso = new Map<string, string>();
         const lotesIds = dividirEmLotes(
           processosPendentes.map((procData) => String(procData.id)),
           10,
@@ -274,6 +282,7 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
               });
             }),
           );
+          processosPendentes.forEach((procData) => processosJaConsultados.add(String(procData.id)));
         } catch (error) {
           console.warn("⚠️ Não foi possível carregar distribuições legadas por processo:", error);
         }
@@ -289,7 +298,10 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
           void (async () => {
             const processosCache = docsAtuais;
             const eraDoCacheNestePasso = ultimoEraDoCache;
+            const meuMerge = ++sequenciaMerge;
             const responsaveisLegado = await carregarResponsaveisLegado(processosCache);
+            // Um merge mais novo já começou: este resultado está velho.
+            if (meuMerge !== sequenciaMerge) return;
             const listaProcessos: Processo[] = [];
       
             processosCache.forEach((procData) => {
@@ -742,6 +754,71 @@ export function useProcessos(siteSettings?: SiteSettings, authUser?: AuthUser | 
 
     void varrerProcessosVencidos();
   }, [processos, siteSettings?.prazoToleranciaDUDias]);
+
+  // -------------------------------------------------------------------
+  // Robô Vigia da Assinatura (DU): documento que fica em "Aguardando
+  // Assinatura" por mais de N dias (`prazoAssinaturaDUDias`, Ajustes do Site →
+  // Setor Defesa da União, padrão 8) volta para a mesa do assessor — evita
+  // que um documento esquecido no SPED fique parado na caixa indefinidamente.
+  // A data de entrada na etapa é a da última transição de fluxo
+  // (`ultimaAcaoFluxo.criadoEm`); sem ela, a última atualização do processo.
+  // -------------------------------------------------------------------
+  const devolucoesAssinaturaEmCursoRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!processos || processos.length === 0) return;
+
+    const dias = Number(siteSettings?.prazoAssinaturaDUDias);
+    const limiteDias = Number.isFinite(dias) && dias >= 1 ? dias : 8;
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+
+    const aguardandoAssinatura = processos.filter((p) => {
+      const extra = p as unknown as { finalizado?: boolean; ativo?: boolean };
+      const statusNorm = String(p.status || "").trim().toLowerCase();
+      return (
+        p.setor === "DU"
+        && (p.pedidoSubsidios?.situacaoFluxo === "AGUARDANDO_ASSINATURA" || statusNorm === "aguardando assinatura")
+        && extra.finalizado !== true
+        && extra.ativo !== false
+      );
+    });
+
+    for (const p of aguardandoAssinatura) {
+      if (devolucoesAssinaturaEmCursoRef.current.has(p.id)) continue;
+
+      const desde = new Date(p.ultimaAcaoFluxo?.criadoEm || p.atualizadoEm || "");
+      if (Number.isNaN(desde.getTime())) continue;
+      desde.setHours(0, 0, 0, 0);
+      const diasParado = Math.round((hoje.getTime() - desde.getTime()) / 86_400_000);
+      if (diasParado <= limiteDias) continue;
+
+      devolucoesAssinaturaEmCursoRef.current.add(p.id);
+      void (async () => {
+        try {
+          const msgSistema =
+            `🤖 SISTEMA: Documento há mais de ${limiteDias} dias em Aguardando Assinatura. `
+            + "Processo devolvido automaticamente para a mesa do assessor.";
+          await updateDoc(doc(db, "processos", p.id), {
+            "pedidoSubsidios.situacaoFluxo": "MESA_ASSESSOR",
+            status: "Mesa do Assessor",
+            descricao: msgSistema,
+            atualizadoEm: Timestamp.now(),
+            atualizadoPorNome: "Robô do Sistema",
+          });
+          await addDoc(collection(db, `processos/${p.id}/historico`), {
+            autor: "Robô do Sistema",
+            autorId: "sistema",
+            texto: msgSistema,
+            timestamp: new Date().toISOString(),
+          });
+        } catch (error) {
+          // Sem permissão (ex.: usuário de outro setor) ou falha de rede: não
+          // repete nesta sessão — outro usuário/sessão fará a devolução.
+          console.error("Erro no Robô Vigia ao devolver processo da assinatura:", error);
+        }
+      })();
+    }
+  }, [processos, siteSettings?.prazoAssinaturaDUDias]);
 
   return {
     processos,

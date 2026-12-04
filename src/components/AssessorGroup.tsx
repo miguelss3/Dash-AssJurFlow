@@ -179,6 +179,10 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
       // V9.9 — "Concluídos" por assessor saiu daqui — concluídos agora
       // aparecem agrupados por TIPO (Sindicância/IPM/Conselho/Outros), não
       // por quem tocou o processo.
+      // Aba "Concluídos" de volta na Mesa do Assessor: um processo finalizado
+      // (ex.: publicação do aditamento registrada) sai de "Mesa do
+      // Assessor"/"Solução/Parecer"/"Atrasado" e, sem esta aba, sumia da
+      // visão de quem o cadastrou — só a chefia o achava, nas colunas de tipo.
       // V9.16 — "Em Andamento" virou "Mesa do Assessor": só processos
       // recém-distribuídos, sem nenhuma ação ainda (tag "Mesa do Assessor").
       // "Solução/Parecer" é nova: processos com a tag "Fazendo Solução/
@@ -189,6 +193,7 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
         { id: "andamento", scope: "PA", label: "Mesa do Assessor", order: 1, enabled: true },
         { id: "solucao_parecer", scope: "PA", label: "Solução/Parecer", order: 2, enabled: true },
         { id: "atraso", scope: "PA", label: "Atrasado", order: 3, enabled: true },
+        { id: "concluidos", scope: "PA", label: "Concluídos", order: 4, enabled: true },
       ];
     }
 

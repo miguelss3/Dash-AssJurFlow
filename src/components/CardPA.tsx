@@ -18,7 +18,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  FileEdit,
   MessageSquare,
   Trash2,
   RotateCcw,
@@ -303,8 +302,16 @@ const CardPAComponent = ({
       const textoMovimento = `Última ação desfeita por ${autorMilitar}`
         + `${acaoDesfeita ? ` ("${acaoDesfeita}")` : ""}. Processo voltou para: ${etapaAnterior}.`;
       const processoRef = doc(db, "processos", p.id);
+      // O snapshot é anterior à ação: documentos cadastrados depois dele (pelo
+      // assessor ou pela chefia) não fazem parte da ação desfeita e seriam
+      // apagados pelo setDoc. Mantém sempre a lista atual do servidor.
+      const atual = await getDoc(processoRef);
+      const documentosAtuais = atual.exists() ? atual.data().documentosRegistrados : undefined;
+      const snapshotSemDocumentos = { ...snapshot };
+      delete snapshotSemDocumentos.documentosRegistrados;
       await setDoc(processoRef, {
-        ...snapshot,
+        ...snapshotSemDocumentos,
+        ...(documentosAtuais ? { documentosRegistrados: documentosAtuais } : {}),
         descricao: textoMovimento,
         atualizadoEm: Timestamp.now(),
         atualizadoPorNome: autorMilitar,
@@ -732,7 +739,7 @@ const CardPAComponent = ({
               || p.situacaoFluxoConselho === "ENVIO_ATH";
             return (
             <div className="space-y-2 mt-3 pt-3 border-t border-slate-100">
-              <div className={`grid gap-2 ${mostrarAcao ? "grid-cols-3" : (onEdit ? "grid-cols-2" : "grid-cols-1")}`}>
+              <div className={`grid gap-2 ${mostrarAcao ? "grid-cols-2" : "grid-cols-1"}`}>
                 {mostrarAcao && (
                   <Button
                     size="sm"
@@ -741,16 +748,6 @@ const CardPAComponent = ({
                     onClick={(e) => { e.stopPropagation(); marcarComoLido(); setModalAcoesPA(true); }}
                   >
                     <FileText className="w-3 h-3 mr-1" /> Ação
-                  </Button>
-                )}
-                {onEdit && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="border-amber-300 text-amber-700 hover:bg-amber-50 text-xs h-9"
-                    onClick={(e) => { e.stopPropagation(); marcarComoLido(); onEdit(p); }}
-                  >
-                    <FileEdit className="w-3 h-3 mr-1" /> Editar
                   </Button>
                 )}
                 <Button
@@ -820,7 +817,7 @@ const CardPAComponent = ({
         })()}
       </Suspense>
 
-      {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} somenteLeitura={compacto} />}
+      {modalDetalhes && <DetalhesModalPA open={modalDetalhes} onOpenChange={setModalDetalhes} processo={p} siteSettings={siteSettings} somenteLeitura={compacto} onEditar={onEdit} />}
       {modalDocumentos && <DocumentosProcessoModal open={modalDocumentos} onOpenChange={setModalDocumentos} processo={p} />}
       {modalChat && <ChatModal open={modalChat} onOpenChange={setModalChat} processo={p} />}
 
@@ -1019,5 +1016,9 @@ export const CardPA = memo(CardPAComponent, (prevProps, nextProps) => {
     && pPrev.atualizadoEm === pNext.atualizadoEm
     && pPrev.tipoPA === pNext.tipoPA
     && pPrev.encarregado === pNext.encarregado
+    && pPrev.aditamentoNumero === pNext.aditamentoNumero
+    && pPrev.aditamentoData === pNext.aditamentoData
+    && JSON.stringify(pPrev.documentosRegistrados ?? null) === JSON.stringify(pNext.documentosRegistrados ?? null)
+    && JSON.stringify(pPrev.prorrogacoes ?? null) === JSON.stringify(pNext.prorrogacoes ?? null)
   );
 });

@@ -104,6 +104,9 @@ export interface SiteSettings extends ProcessualDeadlineSettings {
   // para a mesa do assessor. Era fixo em código (2 dias); agora configurável
   // em Ajustes do Site → Setor Defesa da União.
   prazoToleranciaDUDias: number;
+  // Dias que um documento DU pode ficar em "Aguardando Assinatura" antes de
+  // voltar automaticamente para a mesa do assessor (esquecimento no SPED).
+  prazoAssinaturaDUDias: number;
   assuntosPASindicancia: string[];
   assuntosDUPrincipais: string[];
   origensDUDocumentos: string[];
@@ -768,6 +771,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   footerText: "Maj Cav Miguel — AssJur Flow · 12ª Região Militar · Todos os direitos reservados.",
   versaoSite: "4.0",
   prazoToleranciaDUDias: 2,
+  prazoAssinaturaDUDias: 8,
   assuntosPASindicancia: [...DEFAULT_ASSUNTOS_PA_SINDICANCIA],
   assuntosDUPrincipais: [...DEFAULT_ASSUNTOS_DU_PRINCIPAIS],
   origensDUDocumentos: [...DEFAULT_ORIGENS_DU_DOCUMENTOS],

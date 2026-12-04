@@ -97,6 +97,22 @@ export default function AjustesDU({
             />
           </section>
 
+          {/* Prazo máximo em Aguardando Assinatura */}
+          <section className="space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700">Prazo em Aguardando Assinatura</h4>
+            <p className="text-xs text-muted-foreground">
+              Dias que um documento pode ficar em "Aguardando Assinatura" antes do sistema devolvê-lo
+              automaticamente para a mesa do assessor (evita documentos esquecidos na caixa).
+            </p>
+            <Input
+              type="number"
+              min={1}
+              className="max-w-[160px]"
+              value={form.prazoAssinaturaDUDias}
+              onChange={(e) => updateField("prazoAssinaturaDUDias", Math.max(1, Number(e.target.value) || 1))}
+            />
+          </section>
+
           {/* Assuntos DU */}
           <Collapsible open={openDUAssuntos} onOpenChange={setOpenDUAssuntos}>
             <section className="space-y-4">

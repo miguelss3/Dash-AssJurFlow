@@ -490,6 +490,10 @@ function Index() {
           p.numeroMemoriaAth,
           p.docEnvioAth,
           extrairNumeros(p.prorrogacoes, "doc"),
+          // Publicação do aditamento e documentos registrados (PA)
+          p.aditamentoNumero,
+          p.aditamentoData,
+          extrairNumeros(p.documentosRegistrados, "numero"),
           // Documentos expedidos/recebidos — fluxo IP
           extrairNumeros(p.documentosIP, "descricao"),
         ];

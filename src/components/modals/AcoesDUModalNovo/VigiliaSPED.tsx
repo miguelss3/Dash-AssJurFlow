@@ -89,8 +89,8 @@ export function VigiliaSPED({
         {acaoPrincipal === "DEFESA" ? (
           <p className="text-[12px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md">
             Resposta Definitiva: ao informar o número do documento assinado, o
-            processo é <strong>finalizado automaticamente</strong>, permanecendo no
-            histórico do assessor responsável.
+            processo volta para a <strong>Mesa do Assessor</strong>, que o
+            finaliza manualmente.
           </p>
         ) : (
           <>

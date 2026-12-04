@@ -837,13 +837,11 @@ export function AcoesDUModalNovo({
           return;
         }
         const rotuloAutoridade = LABEL_ASSINATURA_DESTINO[assinaturaDestino];
-        // Resposta Definitiva não espera retorno: assinada no SPED, o processo
-        // é finalizado — o mesmo que já ocorre quando o Chefe da AssJur assina.
-        if (acaoPrincipal === "DEFESA") {
-          void finalizarProcesso();
-          return;
-        }
-        if (possuiPrazoDU) {
+        // Resposta Definitiva não espera retorno, mas o processo NÃO é
+        // finalizado aqui: volta à Mesa do Assessor, que o finaliza
+        // manualmente (botão "Finalizar Processo"). Sem prazo de resposta.
+        const temPrazoResposta = acaoPrincipal !== "DEFESA" && possuiPrazoDU;
+        if (temPrazoResposta) {
           if (!dataPrazo.trim()) {
             toast.error("Defina o prazo para resposta.");
             return;

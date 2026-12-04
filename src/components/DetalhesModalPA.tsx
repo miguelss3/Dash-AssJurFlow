@@ -34,9 +34,11 @@ interface DetalhesModalPAProps {
   siteSettings?: SiteSettings;
   /** Consulta do arquivo: esconde todos os botões de edição. */
   somenteLeitura?: boolean;
+  /** Abre o formulário completo de edição (campos que não têm edição direta no modal). */
+  onEditar?: (p: Processo) => void;
 }
 
-export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, somenteLeitura = false }: DetalhesModalPAProps) {
+export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, somenteLeitura = false, onEditar }: DetalhesModalPAProps) {
   const { user } = useAuth();
   const nomeAutorBase = user?.nomeGuerra || user?.nome || user?.email?.split("@")[0] || "Sistema";
   const autorMilitar = user?.posto ? `${user.posto} ${nomeAutorBase}`.trim() : nomeAutorBase;
@@ -67,18 +69,27 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, so
   const [aditamentoNumeroEdit, setAditamentoNumeroEdit] = useState("");
   const [aditamentoDataEdit, setAditamentoDataEdit] = useState("");
 
+  // Cada seção só é ressincronizada com o processo enquanto NÃO está sendo
+  // editada: antes, qualquer atualização em tempo real do processo (de outro
+  // usuário, por exemplo) zerava e fechava o formulário no meio da digitação.
   useEffect(() => {
-    if (!open || !processo) return;
+    if (!open || !processo || editandoPrazosPA) return;
     setDataEntradaEdit(processo.dataEntrada || "");
     setInicioPrazoEdit(processo.dataInicioPrazo || "");
     setPrazoFatalEdit(processo.prazoFatal || "");
-    setEditandoPrazosPA(false);
+  }, [open, processo, editandoPrazosPA]);
+
+  useEffect(() => {
+    if (!open || !processo || editandoDocumentos) return;
     setDocumentosEdit(
       Array.isArray(processo.documentosRegistrados)
         ? processo.documentosRegistrados.map((d) => ({ numero: d.numero || "", data: d.data || "" }))
         : [],
     );
-    setEditandoDocumentos(false);
+  }, [open, processo, editandoDocumentos]);
+
+  useEffect(() => {
+    if (!open || !processo || editandoProrrogacoes) return;
     setProrrogacoesEdit(
       Array.isArray(processo.prorrogacoes)
         ? processo.prorrogacoes.map((p) => ({
@@ -89,11 +100,13 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, so
           }))
         : [],
     );
-    setEditandoProrrogacoes(false);
+  }, [open, processo, editandoProrrogacoes]);
+
+  useEffect(() => {
+    if (!open || !processo || editandoAditamento) return;
     setAditamentoNumeroEdit(processo.aditamentoNumero || "");
     setAditamentoDataEdit(processo.aditamentoData || "");
-    setEditandoAditamento(false);
-  }, [open, processo]);
+  }, [open, processo, editandoAditamento]);
 
   if (!processo) return null;
 
@@ -432,6 +445,20 @@ export function DetalhesModalPA({ open, onOpenChange, processo, siteSettings, so
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="space-y-4">
               <h4 className="text-sm font-bold text-slate-700 uppercase tracking-wide">Informações Gerais</h4>
+              {!somenteLeitura && onEditar && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onEditar(processo);
+                  }}
+                >
+                  <Pencil className="w-3 h-3 mr-1" /> Editar
+                </Button>
+              )}
               <InfoRow icon={User} label="Parte / Cliente" value={processo.cliente} />
               <InfoRow icon={FileText} label="Tipo PA" value={processo.tipoPA} />
               <InfoRow icon={User} label={ehConselhoPA(processo.tipoPA) ? "Presidente" : "Encarregado"} value={processo.encarregado} />
