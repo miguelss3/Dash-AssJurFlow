@@ -20,7 +20,7 @@ import {
   ArrowDownLeft,
   type LucideIcon,
 } from "lucide-react";
-import { formatarData, diasRestantes, calcularPrazoInternoDU, montarPatchPrazoFatalDU } from "@/lib/prazo";
+import { formatarData, diasRestantes, calcularPrazoInternoDU, montarPatchPrazoFatalDU, prazoInternoEhDoFluxo } from "@/lib/prazo";
 import { avisoPrazoAposFatal, LABEL_ASSINATURA_DESTINO, limparPrefixoDuplicado } from "@/components/modals/AcoesDUModalNovo/shared";
 import { contarReiteracoes, listaReiteracoes, reconstruirReiteracoes, rotuloReiteracao } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
@@ -398,8 +398,21 @@ export function DetalhesModalDU({ open, onOpenChange, processo, somenteLeitura =
     return pedido.solicitadoEm;
   })();
 
+  // V-fix 2.1 — Sem Prazo Fatal, `processo.prazo` herda a data do próprio
+  // fluxo (pedidoSubsidios.dataPrazo/prazoResposta — ver useProcessos.ts),
+  // que não é o Prazo Interno de fato (vazio no cadastro nesse caso): sem
+  // este corte, a mesma data aparecia duas vezes — certa como "Prazo
+  // Subsídios" e de novo, errada, como "Prazo Interno".
+  const ehPrazoDoFluxo = prazoInternoEhDoFluxo(processo, pedido);
+  // V-fix 2.3 — Prazo (interno/fatal/subsídios) de processo já finalizado
+  // não conta mais "dias restantes" nem fica com a cor de vencido: o prazo
+  // parou de correr quando o processo foi encerrado.
+  const processoFinalizado = processo.status === "concluido" || processo.finalizado === true;
+
   const prazoItens = [
-    processo.prazo ? { tipo: "interno" as const, label: "Prazo Interno", valor: processo.prazo } : null,
+    processo.prazo && !ehPrazoDoFluxo
+      ? { tipo: "interno" as const, label: "Prazo Interno", valor: processo.prazo }
+      : null,
     processo.prazoFatal ? { tipo: "fatal" as const, label: "Prazo Fatal", valor: processo.prazoFatal } : null,
     processo.pedidoSubsidios?.prazoResposta
       ? { tipo: "subsidios" as const, label: "Prazo Subsídios", valor: processo.pedidoSubsidios.prazoResposta }
@@ -461,7 +474,7 @@ export function DetalhesModalDU({ open, onOpenChange, processo, somenteLeitura =
               )}
               {processo.status === "concluido" && (
                 <Badge variant="outline" className="bg-green-50 text-green-800 border-green-300">
-                  <CheckCircle2 className="w-3 h-3 mr-1" /> Finalizado
+                  <CheckCircle2 className="w-3 h-3 mr-1" /> Finalizado{processo.atualizadoEm ? ` em ${formatarData(processo.atualizadoEm)}` : ""}
                 </Badge>
               )}
             </div>
@@ -892,19 +905,20 @@ export function DetalhesModalDU({ open, onOpenChange, processo, somenteLeitura =
               {prazoItens.map((item) => {
                 const dias = diasRestantes(item.valor);
                 const isFatal = item.tipo === "fatal";
+                const vencido = !processoFinalizado && isFatal && dias <= 5;
                 const icone = isFatal
-                  ? <AlertCircle className={`w-4 h-4 mt-0.5 ${dias <= 5 ? "text-red-500" : "text-orange-500"}`} />
-                  : <Clock className={`w-4 h-4 mt-0.5 ${item.tipo === "subsidios" ? "text-indigo-500" : "text-blue-500"}`} />;
+                  ? <AlertCircle className={`w-4 h-4 mt-0.5 ${processoFinalizado ? "text-slate-400" : vencido ? "text-red-500" : "text-orange-500"}`} />
+                  : <Clock className={`w-4 h-4 mt-0.5 ${processoFinalizado ? "text-slate-400" : item.tipo === "subsidios" ? "text-indigo-500" : "text-blue-500"}`} />;
 
                 return (
                   <div key={item.tipo} className="flex items-start gap-3">
                     {icone}
                     <div className="flex-1">
                       <div className="text-xs text-slate-500 uppercase tracking-wide font-semibold">{item.label}</div>
-                      <div className={`text-sm mt-0.5 flex items-center gap-2 ${isFatal ? (dias <= 5 ? "text-red-600 font-bold" : "text-orange-600") : "text-slate-800"}`}>
+                      <div className={`text-sm mt-0.5 flex items-center gap-2 ${processoFinalizado ? "text-slate-500" : isFatal ? (vencido ? "text-red-600 font-bold" : "text-orange-600") : "text-slate-800"}`}>
                         {formatarData(item.valor)}
-                        {dias > 0 && (
-                          <Badge variant={isFatal && dias <= 5 ? "destructive" : "outline"} className="text-[10px]">{dias} dias restantes</Badge>
+                        {!processoFinalizado && dias > 0 && (
+                          <Badge variant={vencido ? "destructive" : "outline"} className="text-[10px]">{dias} dias restantes</Badge>
                         )}
                       </div>
                     </div>

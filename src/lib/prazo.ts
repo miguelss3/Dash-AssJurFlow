@@ -185,6 +185,20 @@ export function calcularPrazoInternoDU(prazoFatal: unknown, dataEntrada?: unknow
   return diaUtilAnteriorOuIgual(chaveDiaCivil(dInterno));
 }
 
+// V-fix 2.1 — Sem Prazo Fatal, `processo.prazo` (campo derivado, lido no
+// card/detalhe como "Prazo Interno") cai no fallback de
+// pedidoSubsidios.dataPrazo/prazoResposta (ver useProcessos.ts) — ou seja,
+// não é um Prazo Interno de fato (que, nesse caso, está vazio no cadastro).
+// Usada pelo card e pelo modal de detalhes para não rotular essa data como
+// "Interno".
+export function prazoInternoEhDoFluxo(
+  processo: { prazoFatal?: unknown; prazo?: unknown },
+  pedidoSubsidios?: { dataPrazo?: unknown; prazoResposta?: unknown } | null,
+): boolean {
+  const prazoFluxo = pedidoSubsidios?.dataPrazo || pedidoSubsidios?.prazoResposta;
+  return !processo.prazoFatal && Boolean(processo.prazo) && processo.prazo === prazoFluxo;
+}
+
 // ÚNICO ponto que monta os campos de prazo fatal de um processo DU para
 // gravação: o fatal (`prazoFatalDU`, lido pelo app) + os espelhos legados
 // (`prazoFatal`, `finalPrazo`) + o interno derivado. Cadastro, edição,

@@ -1280,7 +1280,13 @@ export function AcoesDUModalNovo({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* V-fix 2.2 — Campos condicionais (ex.: "Tipo(s) de documento externo"
+          ao trocar pra CHEM/Cmt, prazo que some em Resposta Definitiva)
+          mudavam a altura do conteúdo; como o modal padrão fica centralizado
+          verticalmente, ele recentralizava a cada troca e deslocava os
+          botões que já estavam na tela — um clique a mais virava clique no
+          elemento errado. Ancorado perto do topo, ele só cresce pra baixo. */}
+      <DialogContent className="max-w-2xl max-h-[calc(100vh-4rem)] overflow-y-auto top-8 translate-y-0">
         <DialogHeader>
           <DialogTitle>Ações DU - {numeroProcesso}</DialogTitle>
           <DialogDescription className="sr-only">

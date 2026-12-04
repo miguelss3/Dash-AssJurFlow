@@ -37,7 +37,7 @@ import { toast } from "sonner";
 import { addDoc, collection, doc, getDoc, setDoc, setDoc as setMensagemDoc, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
-import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo, dataCivilAtual, ehDiaUtil } from "@/lib/prazo";
+import { formatarData, diasRestantes, nivelUrgenciaDU, foiConcluidoForaDoPrazo, dataCivilAtual, ehDiaUtil, prazoInternoEhDoFluxo } from "@/lib/prazo";
 import { registrarErro } from "@/lib/errorLog";
 import { contarReiteracoes, dataCurta, rotuloReiteracao, ultimaReiteracaoEnviada } from "@/lib/reiteracoes";
 import { getBadgeSituacaoDUContextual } from "@/lib/utils";
@@ -245,6 +245,14 @@ const CardDUComponent = ({
     }
   };
 
+  // V-fix 2.1 — Sem Prazo Fatal, `p.prazo` herda a data do próprio fluxo
+  // (pedidoSubsidios.dataPrazo/prazoResposta — ver useProcessos.ts), que não
+  // é o Prazo Interno de fato (esse, nesse caso, está vazio no cadastro).
+  // Usa sempre o rótulo do fluxo pra essa data, nunca "Interno".
+  const prazoFluxoDU = p.pedidoSubsidios?.dataPrazo || p.pedidoSubsidios?.prazoResposta;
+  const ehPrazoDoFluxo = prazoInternoEhDoFluxo(p, p.pedidoSubsidios);
+  const jaMostraSubsidios = situacaoSubsidio === "AGUARDANDO_RESPOSTA" && Boolean(p.pedidoSubsidios?.prazoResposta);
+
   return (
     <>
       <Card
@@ -306,7 +314,7 @@ const CardDUComponent = ({
           <h4 className="font-bold text-sm text-slate-800 leading-tight line-clamp-2">{p.tipoAcao}</h4>
 
           <div className="flex items-center gap-3 text-[11px] flex-wrap">
-            {p.prazo && (
+            {p.prazo && !ehPrazoDoFluxo && (
               <div className="flex items-center gap-1 text-blue-600">
                 <Clock className="w-3 h-3" /> <span className="font-semibold">Interno:</span> <span>{formatarData(p.prazo)}</span>
               </div>
@@ -316,9 +324,14 @@ const CardDUComponent = ({
                 <AlertCircle className="w-3 h-3" /> <span className="font-semibold">Fatal:</span> <span>{formatarData(p.prazoFatal)}</span>
               </div>
             )}
-            {p.pedidoSubsidios?.situacaoFluxo === "AGUARDANDO_RESPOSTA" && p.pedidoSubsidios?.prazoResposta && (
+            {jaMostraSubsidios && (
               <div className="flex items-center gap-1 text-indigo-600">
-                <Clock className="w-3 h-3" /> <span className="font-semibold">Subsídios:</span> <span>{formatarData(p.pedidoSubsidios.prazoResposta)}</span>
+                <Clock className="w-3 h-3" /> <span className="font-semibold">Subsídios:</span> <span>{formatarData(p.pedidoSubsidios?.prazoResposta)}</span>
+              </div>
+            )}
+            {!jaMostraSubsidios && ehPrazoDoFluxo && (
+              <div className="flex items-center gap-1 text-indigo-600">
+                <Clock className="w-3 h-3" /> <span className="font-semibold">Resposta:</span> <span>{formatarData(prazoFluxoDU)}</span>
               </div>
             )}
             {ultimaReiteracao && (

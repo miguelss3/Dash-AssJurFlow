@@ -13,7 +13,7 @@ import {
   LABEL_SITUACAO,
 } from "../components/modals/AcoesDUModalNovo/shared.ts";
 import { getBadgeSituacaoDUContextual } from "./utils.ts";
-import { calcularPrazoInternoDU, montarPatchPrazoFatalDU } from "./prazo.ts";
+import { calcularPrazoInternoDU, montarPatchPrazoFatalDU, prazoInternoEhDoFluxo } from "./prazo.ts";
 import {
   abrirReiteracao,
   contarReiteracoes,
@@ -328,6 +328,38 @@ test("Revisão #10: setter único do prazo fatal DU (fatal + espelhos + interno)
   assert.deepEqual(montarPatchPrazoFatalDU("", "2026-11-01"), {
     prazoFatalDU: null, prazoFatal: null, finalPrazo: null, prazoInternoDU: null,
   });
+});
+
+// ---------------------------------------------------------------- Teste DU 04/12/2026, item 2.1
+test("2.1: sem Prazo Fatal, a data do fluxo não é rotulada como Prazo Interno", () => {
+  // Caso do relato: processo sem prazoFatal, com pedidoSubsidios.prazoResposta
+  // = 2026-12-11, e processo.prazo herdando esse mesmo valor via fallback.
+  assert.equal(
+    prazoInternoEhDoFluxo(
+      { prazoFatal: undefined, prazo: "2026-12-11" },
+      { dataPrazo: "2026-12-11", prazoResposta: "2026-12-11" },
+    ),
+    true,
+  );
+  // Com Prazo Fatal, o prazo interno é calculado de outra forma e não deve
+  // ser confundido com a data do fluxo, mesmo que coincidam.
+  assert.equal(
+    prazoInternoEhDoFluxo(
+      { prazoFatal: "2026-12-18", prazo: "2026-12-11" },
+      { dataPrazo: "2026-12-11", prazoResposta: "2026-12-11" },
+    ),
+    false,
+  );
+  // Prazo Interno genuinamente diferente da data do fluxo: é mesmo "Interno".
+  assert.equal(
+    prazoInternoEhDoFluxo(
+      { prazoFatal: undefined, prazo: "2026-12-05" },
+      { dataPrazo: "2026-12-11", prazoResposta: "2026-12-11" },
+    ),
+    false,
+  );
+  // Sem nenhum prazo, nada a rotular.
+  assert.equal(prazoInternoEhDoFluxo({ prazoFatal: undefined, prazo: undefined }, null), false);
 });
 
 // ---------------------------------------------------------------- Teste DU 04/12/2026, item 1.3
