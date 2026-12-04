@@ -165,6 +165,8 @@ export interface UltimaAcaoFluxo {
   criadoEm?: string;
   criadoPorNome?: string;
   previousDoc?: Record<string, unknown>;
+  /** V-fix 1.6 — texto do movimento real sendo guardado aqui, preservado mesmo que uma mensagem de chat sobrescreva `descricao` depois. */
+  descricaoNoMomento?: string;
 }
 
 export interface Processo {

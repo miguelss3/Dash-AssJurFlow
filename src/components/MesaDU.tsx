@@ -17,6 +17,7 @@ import { CardDU } from "./CardDU";
 import type { SiteSettings } from "@/types/siteSettings";
 import { DEFAULT_DU_BOARD_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes, statusPrazo } from "@/lib/prazo";
+import { colunaPainelVisivel } from "@/lib/arquivamento";
 import { toast } from "sonner";
 import { etapaFluxoDU } from "./modals/AcoesDUModalNovo/shared";
 import { useEhCelular } from "@/hooks/useEhCelular";
@@ -25,6 +26,8 @@ import { ListaMesaMobile, type LinhaMesaMobile, type SecaoMesaMobile } from "./L
 interface Props {
   processos: Processo[];
   assessores: { nome: string; setor: string; corCard?: string }[];
+  /** nomes de assessores arquivados (V-fix 1.3): a coluna some mesmo com histórico de finalizados. */
+  assessoresArquivados?: string[];
   onEdit: (p: Processo) => void;
   onDelete: (id: string) => void;
   onMove: (id: string, status: StatusProcesso) => void;
@@ -47,6 +50,7 @@ interface Props {
 export function MesaDU({
   processos,
   assessores,
+  assessoresArquivados,
   onEdit,
   onDelete,
   onMove,
@@ -390,6 +394,20 @@ export function MesaDU({
         .map((a) => String(a.nome || "").trim())
         .filter(Boolean),
     );
+    // V-fix 1.3 — arquivado não deve ocupar coluna no Painel mesmo que ainda
+    // tenha processos finalizados em seu nome (esses ficam só no Arquivo da
+    // Equipe). Só reaparece se, por algum motivo, ainda tiver item ativo.
+    const nomesArquivadosSet = new Set(
+      (assessoresArquivados || [])
+        .map((nome) => String(nome || "").trim())
+        .filter(Boolean),
+    );
+    const nomesColunasFixas = new Set([
+      "MESA DO CHEFE",
+      duColunaAguardandoAssinatura,
+      duColunaAguardandoResposta,
+      duColunaAguardandoDistribuicao,
+    ]);
 
     const assessoresOrdenados = nomesAssessores
       .map((nome) => ({
@@ -399,20 +417,17 @@ export function MesaDU({
         itensAtrasados: mapAtrasados.get(nome) || [],
         itensConcluidos: mapConcluidos.get(nome) || [],
       }))
-      .filter(({ nome, itensAtivos, itensPortariaAssinada, itensAtrasados, itensConcluidos }) => {
-        if (
-          nome === "MESA DO CHEFE"
-          || nome === duColunaAguardandoAssinatura
-          || nome === duColunaAguardandoResposta
-          || nome === duColunaAguardandoDistribuicao
-        ) {
-          return true;
-        }
-        if (nomesAssessoresSet.has(nome)) {
-          return true;
-        }
-        return itensAtivos.length > 0 || itensPortariaAssinada.length > 0 || itensAtrasados.length > 0 || itensConcluidos.length > 0;
-      })
+      .filter(({ nome, itensAtivos, itensPortariaAssinada, itensAtrasados, itensConcluidos }) =>
+        colunaPainelVisivel(
+          nome,
+          {
+            itensAtivos: itensAtivos.length,
+            itensPortariaAssinada: itensPortariaAssinada.length,
+            itensAtrasados: itensAtrasados.length,
+            itensConcluidos: itensConcluidos.length,
+          },
+          { nomesFixos: nomesColunasFixas, nomesAssessores: nomesAssessoresSet, nomesArquivados: nomesArquivadosSet },
+        ))
       .sort((a, b) => {
         if (a.nome.includes("MESA DO CHEFE")) return -1;
         if (b.nome.includes("MESA DO CHEFE")) return 1;
@@ -429,6 +444,7 @@ export function MesaDU({
   }, [
     processosEfetivos,
     assessores,
+    assessoresArquivados,
     duColunaAguardandoResposta,
     duColunaAguardandoAssinatura,
     duColunaAguardandoDistribuicao,

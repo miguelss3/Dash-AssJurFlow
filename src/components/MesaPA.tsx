@@ -16,12 +16,15 @@ import { CardPA } from "./CardPA";
 import type { SiteSettings } from "@/types/siteSettings";
 import { DEFAULT_PA_EM_ANDAMENTO_COLUMNS } from "@/types/siteSettings";
 import { diasRestantes } from "@/lib/prazo";
+import { colunaPainelVisivel } from "@/lib/arquivamento";
 import { useEhCelular } from "@/hooks/useEhCelular";
 import { ListaMesaMobile, type LinhaMesaMobile, type SecaoMesaMobile } from "./ListaMesaMobile";
 
 interface Props {
   processos: Processo[];
   assessores: { nome: string; setor: string; corCard?: string }[];
+  /** nomes de assessores arquivados (V-fix 1.3): a coluna some mesmo com histórico de finalizados. */
+  assessoresArquivados?: string[];
   onEdit: (p: Processo) => void;
   onDelete: (id: string) => void;
   onMove: (id: string, status: StatusProcesso) => void;
@@ -60,6 +63,7 @@ const PORTARIA_LEGADA = new Set([
 export function MesaPA({
   processos,
   assessores,
+  assessoresArquivados,
   onEdit,
   onDelete,
   onMove,
@@ -548,6 +552,15 @@ export function MesaPA({
         .map((a) => String(a.nome || "").trim())
         .filter(Boolean),
     );
+    // V-fix 1.3 — arquivado não deve ocupar coluna no Painel mesmo que ainda
+    // tenha processos finalizados em seu nome (esses ficam só no Arquivo da
+    // Equipe). Só reaparece se, por algum motivo, ainda tiver item ativo.
+    const nomesArquivadosSet = new Set(
+      (assessoresArquivados || [])
+        .map((nome) => String(nome || "").trim())
+        .filter(Boolean),
+    );
+    const nomesColunasFixas = new Set([...paColunaLabelSet, PA_COLUNA_AGUARDANDO_DISTRIBUICAO]);
 
     const assessoresOrdenados = nomesAssessores
       .map((nome) => ({
@@ -562,18 +575,17 @@ export function MesaPA({
         itensAssessorConcluidosTotal: mapAssessorConcluidos.get(nome) || [],
         itensAssessorAtrasadosTotal: mapAssessorAtrasados.get(nome) || [],
       }))
-      .filter(({ nome, itensAtivos, itensPortariaAssinada, itensAtrasados, itensConcluidos }) => {
-        if (paColunaLabelSet.has(nome)) {
-          return true;
-        }
-        if (nome === PA_COLUNA_AGUARDANDO_DISTRIBUICAO) {
-          return true;
-        }
-        if (nomesAssessoresSet.has(nome)) {
-          return true;
-        }
-        return itensAtivos.length > 0 || itensPortariaAssinada.length > 0 || itensAtrasados.length > 0 || itensConcluidos.length > 0;
-      })
+      .filter(({ nome, itensAtivos, itensPortariaAssinada, itensAtrasados, itensConcluidos }) =>
+        colunaPainelVisivel(
+          nome,
+          {
+            itensAtivos: itensAtivos.length,
+            itensPortariaAssinada: itensPortariaAssinada.length,
+            itensAtrasados: itensAtrasados.length,
+            itensConcluidos: itensConcluidos.length,
+          },
+          { nomesFixos: nomesColunasFixas, nomesAssessores: nomesAssessoresSet, nomesArquivados: nomesArquivadosSet },
+        ))
       .sort((a, b) => {
         const aEhColunaPA = paColunaLabelSet.has(a.nome);
         const bEhColunaPA = paColunaLabelSet.has(b.nome);
@@ -586,7 +598,7 @@ export function MesaPA({
       });
 
     return assessoresOrdenados;
-  }, [processosEfetivos, paColunaLabels, paColunaLabelSet, assessores, classificarPA, obterColunaConcluidosPorTipo]);
+  }, [processosEfetivos, paColunaLabels, paColunaLabelSet, assessores, assessoresArquivados, classificarPA, obterColunaConcluidosPorTipo]);
 
   if (grupos.length === 0) {
     return (

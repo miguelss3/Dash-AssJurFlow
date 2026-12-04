@@ -28,6 +28,7 @@ import {
   ultimoEnvioHistorico,
 } from "./reiteracoes.ts";
 import { grupoEquipe, ordenarEquipe } from "./equipe.ts";
+import { colunaPainelVisivel } from "./arquivamento.ts";
 import {
   ehReferenciaGerada,
   gerarReferenciaDisponivel,
@@ -327,6 +328,44 @@ test("Revisão #10: setter único do prazo fatal DU (fatal + espelhos + interno)
   assert.deepEqual(montarPatchPrazoFatalDU("", "2026-11-01"), {
     prazoFatalDU: null, prazoFatal: null, finalPrazo: null, prazoInternoDU: null,
   });
+});
+
+// ---------------------------------------------------------------- Teste DU 04/12/2026, item 1.3
+test("1.3: assessor arquivado só mantém coluna com itens finalizados some; item ativo ainda aparece", () => {
+  const opcoes = {
+    nomesFixos: new Set(["MESA DO CHEFE", "📥 Aguardando Distribuicao"]),
+    nomesAssessores: new Set(["Ten Ativo"]),
+    nomesArquivados: new Set(["Ten TesteClaude"]),
+  };
+  // Arquivado só com finalizados: a coluna some do Painel.
+  assert.equal(
+    colunaPainelVisivel("Ten TesteClaude", { itensAtivos: 0, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 2 }, opcoes),
+    false,
+  );
+  // Arquivado com item ainda ativo (não deveria, mas por segurança continua visível).
+  assert.equal(
+    colunaPainelVisivel("Ten TesteClaude", { itensAtivos: 1, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 0 }, opcoes),
+    true,
+  );
+  // Assessor ativo sempre aparece, mesmo sem nenhum processo ainda.
+  assert.equal(
+    colunaPainelVisivel("Ten Ativo", { itensAtivos: 0, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 0 }, opcoes),
+    true,
+  );
+  // Coluna fixa sempre aparece.
+  assert.equal(
+    colunaPainelVisivel("MESA DO CHEFE", { itensAtivos: 0, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 0 }, opcoes),
+    true,
+  );
+  // Nome desconhecido (nem fixo, nem assessor, nem arquivado) só aparece com item.
+  assert.equal(
+    colunaPainelVisivel("Nome Qualquer", { itensAtivos: 0, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 1 }, opcoes),
+    true,
+  );
+  assert.equal(
+    colunaPainelVisivel("Nome Qualquer", { itensAtivos: 0, itensPortariaAssinada: 0, itensAtrasados: 0, itensConcluidos: 0 }, opcoes),
+    false,
+  );
 });
 
 // ---------------------------------------------------------------- Chat (item 3)

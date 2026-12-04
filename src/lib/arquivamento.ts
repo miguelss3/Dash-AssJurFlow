@@ -84,6 +84,30 @@ export function acrescentarParticipantes(
   return resultado;
 }
 
+// V-fix 1.3 — Regra única de visibilidade de coluna no Painel (MesaDU/MesaPA):
+// colunas fixas e assessores ativos sempre aparecem; um arquivado só aparece
+// se ainda tiver item ATIVO (não deveria, mas por segurança) — nunca só por
+// ter processos finalizados em seu nome, que ficam só no Arquivo da Equipe.
+export interface ColunaPainelContagens {
+  itensAtivos: number;
+  itensPortariaAssinada: number;
+  itensAtrasados: number;
+  itensConcluidos: number;
+}
+
+export function colunaPainelVisivel(
+  nome: string,
+  contagens: ColunaPainelContagens,
+  opcoes: { nomesFixos: Set<string>; nomesAssessores: Set<string>; nomesArquivados: Set<string> },
+): boolean {
+  if (opcoes.nomesFixos.has(nome)) return true;
+  if (opcoes.nomesAssessores.has(nome)) return true;
+  const temItemAtivo =
+    contagens.itensAtivos > 0 || contagens.itensPortariaAssinada > 0 || contagens.itensAtrasados > 0;
+  if (opcoes.nomesArquivados.has(nome)) return temItemAtivo;
+  return temItemAtivo || contagens.itensConcluidos > 0;
+}
+
 export type ColunaArquivo = "concluidos" | "repassadosAtivos" | "repassadosConcluidos" | "comEle";
 
 export const COLUNAS_ARQUIVO: Array<{ id: ColunaArquivo; titulo: string; descricao: string }> = [

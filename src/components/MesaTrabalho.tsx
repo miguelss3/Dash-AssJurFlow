@@ -33,6 +33,9 @@ interface Props {
 
 export function MesaTrabalho({ processos, filtroTipo, onEdit, onDelete, onMove, onReativarProcesso, onRedistribuir, usuario, ehAdmin, unreadProcessIds, onReadProcess, siteSettings, filtro, busca, bloqueiosFerias }: Props) {
   const [assessoresDoSetor, setAssessoresDoSetor] = useState<{ nome: string; setor: string; corCard?: string }[]>([]);
+  // V-fix 1.3 — nomes arquivados, para que a coluna some do Painel mesmo
+  // quando o assessor ainda tem processos finalizados em seu nome.
+  const [assessoresArquivadosDoSetor, setAssessoresArquivadosDoSetor] = useState<{ nome: string; setor: string }[]>([]);
 
   
   // Busca todos os assessores do setor (DU ou PA)
@@ -47,20 +50,26 @@ export function MesaTrabalho({ processos, filtroTipo, onEdit, onDelete, onMove, 
       try {
         const usuariosRef = collection(db, "usuarios");
         const todosDocs: { nome: string; setor: string; corCard?: string }[] = [];
+        const arquivadosDocs: { nome: string; setor: string }[] = [];
 
         for (const setorParaBuscar of setoresParaBuscar) {
           const q = query(usuariosRef, where("setor", "==", setorParaBuscar));
           const snapshot = await getDocs(q);
           snapshot.docs.forEach(doc => {
-            const data = doc.data() as { ativo?: boolean; nomeGuerra?: string; nome?: string; email?: string; posto?: string; setor?: string; corCard?: string };
-            if (data.ativo === false) return;
+            const data = doc.data() as { ativo?: boolean; arquivado?: boolean; nomeGuerra?: string; nome?: string; email?: string; posto?: string; setor?: string; corCard?: string };
             const nomeExibicao = data.nomeGuerra || data.nome || data.email?.split("@")[0] || "Assessor";
             const nomeCompleto = data.posto ? `${data.posto} ${nomeExibicao}`.trim() : nomeExibicao;
+            if (data.arquivado === true) {
+              arquivadosDocs.push({ nome: nomeCompleto, setor: data.setor || setorParaBuscar });
+              return;
+            }
+            if (data.ativo === false) return;
             todosDocs.push({ nome: nomeCompleto, setor: data.setor || setorParaBuscar, corCard: data.corCard });
           });
         }
 
         setAssessoresDoSetor(todosDocs);
+        setAssessoresArquivadosDoSetor(arquivadosDocs);
       } catch (error) {
         console.error("❌ Erro ao buscar assessores:", error);
       }
@@ -79,6 +88,8 @@ export function MesaTrabalho({ processos, filtroTipo, onEdit, onDelete, onMove, 
   // Divide assessores por setor
   const assessoresDU = assessoresDoSetor.filter((a) => a.setor === "DU");
   const assessoresPA = assessoresDoSetor.filter((a) => a.setor === "PA");
+  const assessoresArquivadosDU = assessoresArquivadosDoSetor.filter((a) => a.setor === "DU").map((a) => a.nome);
+  const assessoresArquivadosPA = assessoresArquivadosDoSetor.filter((a) => a.setor === "PA").map((a) => a.nome);
 
   // Determina se devem renderizar DU e PA baseado em filtroTipo e busca
   const buscaAtiva = !!busca?.trim();
@@ -101,6 +112,7 @@ export function MesaTrabalho({ processos, filtroTipo, onEdit, onDelete, onMove, 
         <MesaDU
           processos={processosDU}
           assessores={assessoresDU}
+          assessoresArquivados={assessoresArquivadosDU}
           onEdit={onEdit}
           onDelete={onDelete}
           onMove={onMove}
@@ -119,6 +131,7 @@ export function MesaTrabalho({ processos, filtroTipo, onEdit, onDelete, onMove, 
         <MesaPA
           processos={processosPA}
           assessores={assessoresPA}
+          assessoresArquivados={assessoresArquivadosPA}
           onEdit={onEdit}
           onDelete={onDelete}
           onMove={onMove}

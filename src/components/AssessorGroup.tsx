@@ -165,7 +165,18 @@ export function AssessorGroup({ responsavel, tipo, processos, processosPortariaA
     const nomeNormalizado = responsavel.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
     // Identifica colunas de transição de forma robusta
-    const ehColunaTransicao = nomeNormalizado.includes("aguardando assinatura") || nomeNormalizado.includes("aguardando distribuicao");
+    const ehColunaAguardandoDistribuicao = nomeNormalizado.includes("aguardando distribuicao");
+    const ehColunaTransicao = nomeNormalizado.includes("aguardando assinatura") || ehColunaAguardandoDistribuicao;
+
+    if (ehColunaAguardandoDistribuicao) {
+      // V-fix 1.2 — Um processo finalizado sem assessor cai nesta coluna
+      // (ver MesaDU.tsx); sem esta aba ele ficava gravado no Firestore sem
+      // nenhuma tela que o alcançasse (nem Reabrir, nem Excluir).
+      return [
+        { id: "andamento", scope: "DU", label: "Em Andamento", order: 1, enabled: true },
+        { id: "concluidos", scope: "DU", label: "Finalizados", order: 2, enabled: true },
+      ];
+    }
 
     if (ehColunaTransicao) {
       return [{ id: "andamento", scope: "DU", label: "Em Andamento", order: 1, enabled: true }];

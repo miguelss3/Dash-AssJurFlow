@@ -11,6 +11,8 @@ import { useAuth, isAdminUniversal, type AuthUser } from "@/hooks/useAuth";
 import { nomeMilitarUsuario } from "@/lib/userProfiles";
 import { grupoEquipe, ordenarEquipe } from "@/lib/equipe";
 import { ArquivarAssessorDialog } from "./ArquivarAssessorDialog";
+import { ReativarAssessorDialog } from "./ReativarAssessorDialog";
+import { ExcluirAssessorDialog } from "./ExcluirAssessorDialog";
 import type { Processo } from "@/types/processo";
 import type { FeriasMilitar } from "@/hooks/useFeriasMilitares";
 
@@ -114,7 +116,8 @@ export function GestaoEquipe({
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [arquivados, setArquivados] = useState<Usuario[]>([]);
   const [arquivando, setArquivando] = useState<Usuario | null>(null);
-  const [reativandoId, setReativandoId] = useState<string | null>(null);
+  const [reativando, setReativando] = useState<Usuario | null>(null);
+  const [excluindo, setExcluindo] = useState<Usuario | null>(null);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erroCarregarUsuarios, setErroCarregarUsuarios] = useState<string | null>(null);
@@ -443,7 +446,10 @@ export function GestaoEquipe({
     }
   }
 
-  async function removerUsuario(usuario: Usuario) {
+  // V-fix 1.5 — A confirmação com contagens e o bloqueio por processo ativo
+  // vivem no ExcluirAssessorDialog; aqui só ficam as travas de permissão que
+  // já existiam (conta protegida, autoexclusão) antes de abrir o modal.
+  function abrirExclusao(usuario: Usuario) {
     if (!usuario.id) return;
     if (isAdminUniversal(usuario) && !podeMexerNaContaDoDono) {
       toast.error("Esta conta é protegida — só o Admin Universal pode excluí-la.");
@@ -451,49 +457,11 @@ export function GestaoEquipe({
     }
     const uidUsuario = String(usuario.uid || usuario.id || "").trim();
     const uidLogado = String(auth.currentUser?.uid || usuarioLogado?.uid || "").trim();
-
     if (uidUsuario && uidLogado && uidUsuario === uidLogado) {
       toast.error("Autoexclusão não é permitida por esta tela.");
       return;
     }
-
-    const confirmado = window.confirm(`Confirmar remoção de ${usuario.nome}?`);
-    if (!confirmado) return;
-
-    try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error("unauthenticated");
-
-      const response = await fetch("/api/deleteUserAccount", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`,
-        },
-        body: JSON.stringify({ uid: uidUsuario || undefined, email: usuario.email || undefined }),
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => ({}));
-        console.error("deleteUserAccount error:", response.status, errorBody);
-        throw new Error(errorBody.message || `Erro ${response.status} ao remover`);
-      }
-
-      await carregarUsuarios();
-      toast.success(`${usuario.nome} removido.`);
-    } catch {
-      try {
-        await updateDoc(doc(db, "usuarios", usuario.id), {
-          ativo: false,
-          excluidoEm: new Date().toISOString(),
-          excluidoPorUid: uidLogado || null,
-        });
-        await carregarUsuarios();
-        toast.warning(`${usuario.nome} foi desativado.`);
-      } catch {
-        toast.error("Erro ao remover usuário.");
-      }
-    }
+    setExcluindo(usuario);
   }
 
   // Só o Chefe Geral e o dono arquivam; a conta do dono e a própria conta
@@ -506,31 +474,6 @@ export function GestaoEquipe({
     return true;
   }
 
-  async function reativarUsuario(alvo: Usuario) {
-    const id = String(alvo.uid || alvo.id || "");
-    if (!id) return;
-    const nome = nomeMilitarUsuario(alvo);
-    if (!window.confirm(`Reativar ${nome}? O acesso dele ao sistema volta a funcionar. Os processos que foram repassados continuam com os novos assessores.`)) return;
-
-    setReativandoId(id);
-    try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error("Sessão expirada. Faça login novamente.");
-      const resposta = await fetch("/api/reativarUsuario", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ uid: alvo.uid || alvo.id, email: alvo.email }),
-      });
-      const corpo = await resposta.json().catch(() => ({}));
-      if (!resposta.ok || !corpo.ok) throw new Error(corpo.message || `Erro ${resposta.status} ao reativar.`);
-      await carregarUsuarios();
-      toast.success(`${nome} reativado.`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não foi possível reativar.");
-    } finally {
-      setReativandoId(null);
-    }
-  }
 
   return (
     <div className={`max-w-7xl mx-auto grid grid-cols-1 gap-8 ${souAdminUniversal ? "xl:grid-cols-3" : ""}`}>
@@ -741,7 +684,7 @@ export function GestaoEquipe({
                       <Button
                         size="sm"
                         variant="destructive"
-                        onClick={() => removerUsuario(usuario)}
+                        onClick={() => abrirExclusao(usuario)}
                         disabled={contaProtegida}
                         title={contaProtegida ? "Conta protegida — só o Admin Universal pode excluí-la" : undefined}
                       >
@@ -789,8 +732,7 @@ export function GestaoEquipe({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={reativandoId === idU}
-                          onClick={() => reativarUsuario(u)}
+                          onClick={() => setReativando(u)}
                           title="Reativar o acesso deste integrante"
                         >
                           <ArchiveRestore className="h-3.5 w-3.5 mr-1" /> Reativar
@@ -819,6 +761,36 @@ export function GestaoEquipe({
           onArquivado={() => {
             setArquivando(null);
             void carregarUsuarios();
+          }}
+        />
+      )}
+
+      {reativando && (
+        <ReativarAssessorDialog
+          open
+          onOpenChange={(aberto) => {
+            if (!aberto) setReativando(null);
+          }}
+          alvo={reativando}
+          onReativado={carregarUsuarios}
+        />
+      )}
+
+      {excluindo && (
+        <ExcluirAssessorDialog
+          open
+          onOpenChange={(aberto) => {
+            if (!aberto) setExcluindo(null);
+          }}
+          alvo={excluindo}
+          processos={processos}
+          onExcluido={() => {
+            setExcluindo(null);
+            return carregarUsuarios();
+          }}
+          onArquivarEmVezDeExcluir={() => {
+            setArquivando(excluindo);
+            setExcluindo(null);
           }}
         />
       )}

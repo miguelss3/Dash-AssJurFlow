@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TrendingUp, TrendingDown } from "lucide-react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import type { Processo } from "@/types/processo";
 import { statusPrazo } from "@/lib/prazo";
 
@@ -34,13 +36,31 @@ function prazoVencido(p: Processo): boolean {
 export function AssessoresTicker({ processos }: AssessoresTickerProps) {
   const rankAnteriorRef = useRef<Record<string, number>>({});
   const [itens, setItens] = useState<ItemTicker[]>([]);
+  const [nomesArquivados, setNomesArquivados] = useState<Set<string>>(new Set());
+
+  // V-fix 1.3 — assessor arquivado não deve continuar no letreiro, nem com
+  // processos finalizados em seu nome. Tempo real: some assim que arquivado.
+  useEffect(() => {
+    const q = query(collection(db, "usuarios"), where("arquivado", "==", true));
+    const unsub = onSnapshot(q, (snap) => {
+      const nomes = new Set<string>();
+      snap.docs.forEach((d) => {
+        const data = d.data() as { nomeGuerra?: string; nome?: string; email?: string; posto?: string };
+        const nomeExibicao = data.nomeGuerra || data.nome || data.email?.split("@")[0] || "";
+        const nomeCompleto = (data.posto ? `${data.posto} ${nomeExibicao}` : nomeExibicao).trim();
+        if (nomeCompleto) nomes.add(nomeCompleto);
+      });
+      setNomesArquivados(nomes);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     const mapa = new Map<string, { total: number; vencidos: number }>();
 
     processos.forEach((p) => {
       const nome = (p.responsavel || "").trim();
-      if (!nome) return;
+      if (!nome || nomesArquivados.has(nome)) return;
       const atual = mapa.get(nome) ?? { total: 0, vencidos: 0 };
       atual.total += 1;
       if (!ehConcluido(p) && prazoVencido(p)) atual.vencidos += 1;
@@ -67,7 +87,7 @@ export function AssessoresTicker({ processos }: AssessoresTickerProps) {
     const novoRank: Record<string, number> = {};
     ordenado.forEach(({ nome, rank }) => { novoRank[nome] = rank; });
     rankAnteriorRef.current = novoRank;
-  }, [processos]);
+  }, [processos, nomesArquivados]);
 
   if (itens.length === 0) return null;
 

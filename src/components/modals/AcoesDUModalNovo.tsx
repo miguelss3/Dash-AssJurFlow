@@ -573,6 +573,11 @@ export function AcoesDUModalNovo({
           criadoEm: agoraISO,
           criadoPorNome: autorMilitar,
           previousDoc,
+          // V-fix 1.6 — Preserva o texto do movimento real sendo guardado
+          // aqui: uma mensagem de chat depois sobrescreve `descricao` (para
+          // aparecer como "Último Movimento" no card), mas não deve apagar
+          // o que o Desfazer efetivamente vai reverter.
+          descricaoNoMomento: descricao,
         },
       };
 
@@ -614,6 +619,13 @@ export function AcoesDUModalNovo({
 
   const finalizarProcesso = async (motivoManual?: string) => {
     if (!processoId || !user) return;
+    // V-fix 1.2 — Sem assessor, o processo finalizado some do Painel, da
+    // busca, do Controle de Prazos e dos Indicadores (só sobra no Arquivo da
+    // Equipe, que é somente leitura). Distribua antes de encerrar.
+    if (!temResponsavel) {
+      toast.error("Distribua o processo a um assessor antes de finalizar.");
+      return;
+    }
     try {
       const processoRef = doc(db, "processos", processoId);
       const snap = await getDoc(processoRef);
@@ -712,6 +724,8 @@ export function AcoesDUModalNovo({
           criadoEm: agoraISO || new Date().toISOString(),
           criadoPorNome: autorMilitar || "Sistema",
           previousDoc: previousDoc || null,
+          // V-fix 1.6 — ver avancarFluxo: preserva o texto real do movimento.
+          descricaoNoMomento: descricao || "Processo finalizado pela chefia.",
         },
       };
       await updateDoc(processoRef, sanitizar(payload) as Record<string, unknown>);
@@ -1071,6 +1085,8 @@ export function AcoesDUModalNovo({
           criadoEm: agoraISO,
           criadoPorNome: autorMilitar,
           previousDoc,
+          // V-fix 1.6 — ver avancarFluxo: preserva o texto real do movimento.
+          descricaoNoMomento: descricao,
         },
       }) as Record<string, unknown>);
 
@@ -1424,11 +1440,22 @@ export function AcoesDUModalNovo({
             )}
 
             {/* 3. Encerramento — contorno vermelho, disponível enquanto o
-                 processo ainda não foi finalizado. */}
+                 processo ainda não foi finalizado. V-fix 1.2 — sem assessor
+                 distribuído, finalizar deixaria o processo inacessível
+                 (some do Painel/busca/Controle de Prazos/Indicadores). */}
             {!processoConcluido && (
               <button
-                onClick={() => { setMotivoFinalizacaoManual(""); setModalFinalizarAberto(true); }}
-                className="w-full py-3 rounded-xl text-sm font-bold bg-white border border-red-300 text-red-700 hover:bg-red-50"
+                onClick={() => {
+                  if (!temResponsavel) {
+                    toast.error("Distribua o processo a um assessor antes de finalizar.");
+                    return;
+                  }
+                  setMotivoFinalizacaoManual("");
+                  setModalFinalizarAberto(true);
+                }}
+                disabled={!temResponsavel}
+                title={!temResponsavel ? "Distribua o processo a um assessor antes de finalizar." : undefined}
+                className="w-full py-3 rounded-xl text-sm font-bold bg-white border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
               >
                 Finalizar Processo
               </button>

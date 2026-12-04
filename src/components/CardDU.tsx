@@ -126,6 +126,7 @@ const CardDUComponent = ({
   const [modalDocumentos, setModalDocumentos] = useState(false);
   const [modalChat, setModalChat] = useState(false);
   const [alertExcluir, setAlertExcluir] = useState(false);
+  const [alertDesfazer, setAlertDesfazer] = useState(false);
   const [modalReativar, setModalReativar] = useState(false);
   const [motivoReabertura, setMotivoReabertura] = useState("");
   const [novoPrazoFatal, setNovoPrazoFatal] = useState("");
@@ -196,6 +197,14 @@ const CardDUComponent = ({
     });
   };
 
+  // V-fix 1.6 — Uma mensagem de chat sobrescreve `descricao` (para aparecer
+  // como "Último Movimento" no card), mas não é o que o Desfazer reverte —
+  // ele volta ao estado anterior ao movimento real de fluxo. Com chat no
+  // meio, `descricao` já não descreve esse movimento; usa o texto guardado
+  // em `ultimaAcaoFluxo.descricaoNoMomento` (doc antigo, sem o campo: cai no
+  // texto atual mesmo, como já era).
+  const descricaoMovimentoReal = String(p.ultimaAcaoFluxo?.descricaoNoMomento || p.descricao || "").trim();
+
   const desfazerUltimaAcao = async () => {
     const snapshot = p.ultimaAcaoFluxo?.previousDoc;
     if (!snapshot) {
@@ -204,8 +213,10 @@ const CardDUComponent = ({
     }
     try {
       setDesfazendo(true);
-      // Diz qual ação foi desfeita — o "Último Movimento" atual é o texto dela.
-      const acaoDesfeita = String(p.descricao || "").trim();
+      // Diz qual ação foi desfeita — não necessariamente o "Último Movimento"
+      // exibido no card, que pode já ter sido sobrescrito por uma mensagem
+      // de chat (ver descricaoMovimentoReal acima).
+      const acaoDesfeita = descricaoMovimentoReal;
       const textoMovimento = `Última ação desfeita por ${autorMilitar}`
         + `${acaoDesfeita ? ` ("${acaoDesfeita}")` : ""}.`;
       const processoRef = doc(db, "processos", p.id);
@@ -411,7 +422,8 @@ const CardDUComponent = ({
                   variant="outline"
                   className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 text-xs h-9"
                   disabled={!p.ultimaAcaoFluxo?.previousDoc || desfazendo}
-                  onClick={(e) => { e.stopPropagation(); marcarComoLido(); void desfazerUltimaAcao(); }}
+                  title={descricaoMovimentoReal ? `Desfazer: ${descricaoMovimentoReal}` : undefined}
+                  onClick={(e) => { e.stopPropagation(); marcarComoLido(); setAlertDesfazer(true); }}
                 >
                   <RotateCcw className="w-3 h-3 mr-1" /> {desfazendo ? "Desfazendo..." : "Desfazer"}
                 </Button>
@@ -509,6 +521,39 @@ const CardDUComponent = ({
             <AlertDialogFooter>
               <AlertDialogCancel onClick={(e) => e.stopPropagation()}>Cancelar</AlertDialogCancel>
               <AlertDialogAction onClick={(e) => { e.stopPropagation(); confirmarExclusao(); }} className="bg-red-600 hover:bg-red-700 text-white">Sim, Excluir</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      {alertDesfazer && (
+        <AlertDialog open={alertDesfazer} onOpenChange={setAlertDesfazer}>
+          <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-indigo-700">
+                <RotateCcw className="w-5 h-5" /> Desfazer ação?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="space-y-2">
+                <p>O processo volta ao estado anterior a este movimento:</p>
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm text-slate-900">
+                  {descricaoMovimentoReal || "Última ação registrada no fluxo."}
+                </div>
+                {descricaoMovimentoReal !== String(p.descricao || "").trim() && (
+                  <p className="text-amber-700 text-xs font-semibold">
+                    Não é a mesma coisa que o "Último Movimento" mostrado no card — isso é só a mensagem mais
+                    recente do chat.
+                  </p>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel onClick={(e) => e.stopPropagation()}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.stopPropagation(); setAlertDesfazer(false); void desfazerUltimaAcao(); }}
+                className="bg-indigo-700 hover:bg-indigo-800 text-white"
+              >
+                Sim, Desfazer
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
